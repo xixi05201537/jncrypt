@@ -1,0 +1,49 @@
+# ── 构建产物 ──
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# ── IDE ──
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+
+# ── 日志与临时文件 ──
+*.log
+logs/
+*.tmp
+*.bak
+*.swp
+*~
+body.json
+
+# ── 兼容性矩阵运行结果（每次跑都不同，不入库）──
+matrix-results/
+
+# ── 本地数据库数据 ──
+*.db
+*.sqlite
+*.mv.db
+
+# ── 操作系统 ──
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── 密钥与环境配置（严禁入库）──
+.env
+.env.local
+*.pem
+*.p12
+*.jks
+*.keystore
+application-local.yml
+application-local.yaml
+application-secret.yml

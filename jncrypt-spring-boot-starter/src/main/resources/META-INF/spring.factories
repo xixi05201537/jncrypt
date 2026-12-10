@@ -1,0 +1,3 @@
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+com.aoizz.jncrypt.autoconfigure.JncryptAutoConfiguration,\
+com.aoizz.jncrypt.autoconfigure.JncryptInterceptorRegistrar
