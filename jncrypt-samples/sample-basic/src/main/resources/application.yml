@@ -1,0 +1,56 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    # characterEncoding=UTF-8 + connectionCollation 是中文不乱码的关键
+    url: jdbc:mysql://127.0.0.1:13306/jncrypt_demo?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&createDatabaseIfNotExist=true
+    username: root
+    password: jncrypt123
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+
+mybatis-plus:
+  configuration:
+    # 打开可观察实际执行的 SQL（会看到 Parameters: ENC$1$...）
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+# ════════════════════════════════════════════════════════════
+#   Jncrypt 配置：这就是全部接入成本
+# ════════════════════════════════════════════════════════════
+jncrypt:
+  crypto:
+    # 开发用密钥。生产环境务必改为环境变量注入：key: ${JNCRYPT_KEY}
+    # 任意长度字符串都可以，会自动派生到算法要求的长度
+    key: ${JNCRYPT_KEY:demo-secret-key-change-me-in-production}
+    key-version: v1
+    algorithm: SM4CBC
+    # 加解密失败时的行为：RETURN_ORIGINAL（不炸业务）| THROW | NULL
+    fail-strategy: RETURN_ORIGINAL
+
+  desensitize:
+    enabled: true
+    # 写时复制：脱敏返回副本，保护 MyBatis 一级缓存里的明文
+    copy-on-read: true
+    max-depth: 8
+
+  mybatis:
+    intercept-write: true
+    # 跳过某些 statement，例如审计日志表、数据迁移脚本
+    exclude-statements: []
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.aoizz.jncrypt: INFO
+    com.aoizz.jncrypt.sample: DEBUG

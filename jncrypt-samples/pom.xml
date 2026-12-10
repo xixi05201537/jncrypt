@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.aoizz</groupId>
+        <artifactId>jncrypt</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>jncrypt-samples</artifactId>
+    <packaging>pom</packaging>
+    <name>jncrypt-samples</name>
+    <description>示例工程：基础用法 + 扩展用法</description>
+
+    <modules>
+        <module>sample-basic</module>
+        <module>sample-extension</module>
+    </modules>
+</project>

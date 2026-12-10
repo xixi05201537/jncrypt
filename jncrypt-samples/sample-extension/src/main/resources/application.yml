@@ -1,0 +1,47 @@
+server:
+  port: 8081
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:13306/jncrypt_ext?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&createDatabaseIfNotExist=true
+    username: root
+    password: jncrypt123
+  sql:
+    init:
+      # 启动时执行建表脚本（幂等：CREATE TABLE IF NOT EXISTS）
+      mode: always
+      schema-locations: classpath:schema.sql
+      continue-on-error: false
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+jncrypt:
+  crypto:
+    # 注意：本模块提供了自定义 KeyProvider（InMemoryKmsKeyProvider），
+    # 它会覆盖这里的配置。保留 key 是为了让默认实现也能启动（例如测试时排除自定义 Bean）。
+    key: ${JNCRYPT_KEY:extension-demo-key}
+    key-version: v1
+    algorithm: SM4CBC
+    fail-strategy: RETURN_ORIGINAL
+
+  desensitize:
+    enabled: true
+    copy-on-read: true
+    max-depth: 8
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.aoizz.jncrypt: INFO
+    com.aoizz.jncrypt.sample.extension: DEBUG
