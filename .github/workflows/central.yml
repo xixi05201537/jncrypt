@@ -1,25 +1,38 @@
 name: Maven Central staging
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Existing release version without v (e.g. 0.1.1)'
+        required: true
+        type: string
   push:
     tags: ['v*']
 permissions:
   contents: read
-concurrency: central-${{ github.ref }}
+concurrency: central-${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
 jobs:
   upload:
-    if: github.ref_name != 'v0.1.0'
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: maven-central
+    env:
+      RELEASE_TAG: ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
     steps:
+      - name: Check release tag
+        shell: bash
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE_TAG" != v0.1.0 ]]
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - name: Check release version
         shell: bash
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          test "v$version" = "$GITHUB_REF_NAME"
+          test "v$version" = "$RELEASE_TAG"
       - name: Check signing key availability
         env:
           HAS_SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY != '' }}
