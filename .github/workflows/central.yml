@@ -1,3 +1,4 @@
+warning: in the working copy of '.github/workflows/central.yml', LF will be replaced by CRLF the next time Git touches it
 name: Maven Central staging
 on:
   push:
@@ -20,6 +21,14 @@ jobs:
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
           test "v$version" = "$GITHUB_REF_NAME"
+      - name: Check signing key availability
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY != '' }}
+        run: |
+          if [[ "$HAS_SIGNING_KEY" != true ]]; then
+            echo '::error::GPG_PRIVATE_KEY is required for release signing.'
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -32,5 +41,8 @@ jobs:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
         run: |
-          : "${CENTRAL_USERNAME:?}" "${CENTRAL_PASSWORD:?}" "${MAVEN_GPG_PASSPHRASE:?}"
+          : "${CENTRAL_USERNAME:?}" "${CENTRAL_PASSWORD:?}"
+          if [[ -z "$MAVEN_GPG_PASSPHRASE" ]]; then
+            unset MAVEN_GPG_PASSPHRASE
+          fi
           mvn -B -ntp -s central-settings.xml -Prelease -pl jncrypt-core,jncrypt-spring-boot-starter -am clean deploy

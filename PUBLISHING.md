@@ -1,8 +1,11 @@
+warning: in the working copy of 'PUBLISHING.md', LF will be replaced by CRLF the next time Git touches it
 # 发布到 Maven Central
 
 ## GitHub Actions 发布（推荐）
 
-1. 创建环境 `maven-central`，限制为受保护的版本标签并启用人工审批。仅在该环境配置 CENTRAL_USERNAME、CENTRAL_PASSWORD（用户令牌的两部分）、GPG_PRIVATE_KEY（ASCII 装甲签名私钥）和 GPG_PASSPHRASE。
+1. 创建环境 `maven-central`，限制为受保护的版本标签并启用人工审批。仅在该环境配置发布所需的 Secrets：
+   - 必填：`CENTRAL_USERNAME`、`CENTRAL_PASSWORD`（用户令牌的两部分）和 `GPG_PRIVATE_KEY`（ASCII 装甲签名私钥）。
+   - 按需填写：私钥有口令时，必须配置对应的 `GPG_PASSPHRASE`；无口令时不创建该项，不要填写占位值。签名始终必需，签名失败不会上传。
 2. 将父项目和各模块同步改为正式版本，再推送同版本标签（例如 v0.1.1）。不要重复发布 0.1.0；旧的 upload-central.ps1 仅适用于首次发布副本。
 3. 工作流测试、签名并上传到 VALIDATED 后停止。在 Central Portal 核对坐标，确认后手动发布。验证下载后再创建 GitHub Release。
 
@@ -250,16 +253,7 @@ mvn help:effective-pom -pl jncrypt-core | grep -A2 -E "licenses|developers|scm|u
 
 ### GPG 报错 `gpg: signing failed: Inappropriate ioctl for device`
 
-Windows 下常见。确认 pom 里已配置：
-
-```xml
-<gpgArguments>
-    <arg>--pinentry-mode</arg>
-    <arg>loopback</arg>
-</gpgArguments>
-```
-
-并且 `settings.xml` 里有 `gpg.passphrase`。
+本地签名时检查 GPG Agent 能否正常弹出口令输入窗口。GitHub Actions 无法交互输入；如果私钥有口令，请核对 `maven-central` 环境的 `GPG_PASSPHRASE`。不要把口令写入 POM 或 settings.xml。
 
 ### 想撤回已发布的版本
 
