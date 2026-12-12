@@ -1,4 +1,3 @@
-warning: in the working copy of 'PUBLISHING.md', LF will be replaced by CRLF the next time Git touches it
 # 发布到 Maven Central
 
 ## GitHub Actions 发布（推荐）
