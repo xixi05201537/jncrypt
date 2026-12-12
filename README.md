@@ -1,5 +1,7 @@
 # Jncrypt
 
+[![Maven Central](https://img.shields.io/maven-central/v/com.aoizz/jncrypt-spring-boot-starter)](https://central.sonatype.com/artifact/com.aoizz/jncrypt-spring-boot-starter)
+
 企业级数据安全组件：**MyBatis 插件驱动的透明脱敏与加解密**。
 
 业务代码零侵入——引入 starter、在实体字段上打注解，就完成「入库加密、出库解密、读取脱敏」。
@@ -8,9 +10,21 @@
 <dependency>
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt-spring-boot-starter</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
 </dependency>
 ```
+
+Starter 已包含 Core。非 Spring Boot 项目可单独引入：
+
+```xml
+<dependency>
+    <groupId>com.aoizz</groupId>
+    <artifactId>jncrypt-core</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+无需额外配置 Maven 仓库。参见[快速开始](#快速开始)和[完整使用说明](DOCUMENTATION.md)。
 
 ---
 
@@ -303,6 +317,7 @@ jncrypt:
   enabled: true
 
   desensitize:
+    fail-strategy: THROW
     enabled: true
     copy-on-read: true         # 关闭会污染一级缓存，慎用
     max-depth: 8
@@ -314,9 +329,10 @@ jncrypt:
     algorithm: SM4CBC
     key: ${JNCRYPT_KEY}
     key-version: v1
-    legacy-keys:               # 密钥轮换：旧版本仅用于解密
+    legacy-keys:               # 历史解密及显式跨版本等值查询
       v0: ${JNCRYPT_LEGACY_KEY}
-    fail-strategy: RETURN_ORIGINAL   # RETURN_ORIGINAL | THROW | NULL
+    fail-strategy: THROW
+    decrypt-fail-strategy: 'NULL'
 
   mybatis:
     intercept-write: true
@@ -326,6 +342,24 @@ jncrypt:
 ```
 
 ---
+
+### 失败策略与密钥轮换
+
+升级注意：加密和脱敏默认改为 `THROW`；未指定解密策略时跟随加密策略。YAML 中请给 'NULL' 加引号。
+
+| 配置值 | 加密或查询参数失败 | 实体解密失败 | 脱敏处理器异常 |
+|---|---|---|---|
+| THROW | 中止 SQL，恢复参数 | 抛错 | 抛错 |
+| 'NULL' | 字段或绑定参数置空 | 置空 | 字段置空 |
+| RETURN_ORIGINAL | 使用明文，可能明文落库 | 实体置空，直接调用引擎返回输入密文 | 原文返回，可能泄露敏感信息 |
+
+策略按字段生效。空值可能影响动态 SQL 或违反非空约束；不希望改变查询条件时应使用 THROW。启动自检、反射及 SQL 执行错误不会按明文降级。
+
+普通等号查询只使用主密钥。轮换期间对 EQUAL 字段调用 `engine.encryptForEquality(明文, 算法名或 null)`，将返回列表通过 MyBatis foreach 绑定到 IN，参见 sample-basic 的 selectByAccountCandidates。自定义 KeyProvider 应覆写 queryKeys() 返回主密钥和历史密钥。该方法不改写已有 SQL；不同版本的密文无法靠单列唯一索引保证明文唯一，移除旧密钥前应迁移历史数据并检查重复值。
+
+## 多数据库适配
+
+通过 `jncrypt.mybatis.database-type` 可选启用 MyBatis 数据库标识，支持 AUTO 或显式指定；不配置则保留既有行为。实测范围、驱动、Docker 复跑方法及限制见[数据库兼容性报告](compat/database/README.md)。
 
 ## 已知限制
 

@@ -77,8 +77,12 @@ public class StaticKeyProvider implements KeyProvider {
         if (version == null) {
             return primary;
         }
-        KeyEntry entry = byVersion.get(version);
-        return entry != null ? entry : byVersion.get(primary.version());
+        return byVersion.get(version);
+    }
+
+    @Override
+    public java.util.Collection<KeyEntry> queryKeys() {
+        return byVersion.values();
     }
 
     @Override

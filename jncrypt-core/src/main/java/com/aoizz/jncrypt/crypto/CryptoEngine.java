@@ -27,6 +27,7 @@ public class CryptoEngine {
     private final KeyProvider keyProvider;
     private final String defaultAlgorithm;
     private final FailStrategy failStrategy;
+    private final FailStrategy decryptFailStrategy;
     private final SecureRandom random = new SecureRandom();
 
     /** 失败计数器，供上层接入指标系统。 */
@@ -37,6 +38,12 @@ public class CryptoEngine {
                         KeyProvider keyProvider,
                         String defaultAlgorithm,
                         FailStrategy failStrategy) {
+        this(algorithms, keyProvider, defaultAlgorithm, failStrategy, null);
+    }
+
+    public CryptoEngine(Map<String, CryptoAlgorithm> algorithms, KeyProvider keyProvider,
+                        String defaultAlgorithm, FailStrategy failStrategy, FailStrategy decryptFailStrategy) {
+
         if (algorithms == null || algorithms.isEmpty()) {
             throw new IllegalArgumentException("至少需要注册一个加密算法");
         }
@@ -48,7 +55,8 @@ public class CryptoEngine {
         this.defaultAlgorithm = defaultAlgorithm == null
                 ? algorithms.keySet().iterator().next()
                 : defaultAlgorithm.toUpperCase(Locale.ROOT);
-        this.failStrategy = failStrategy == null ? FailStrategy.RETURN_ORIGINAL : failStrategy;
+        this.failStrategy = failStrategy == null ? FailStrategy.THROW : failStrategy;
+        this.decryptFailStrategy = decryptFailStrategy == null ? this.failStrategy : decryptFailStrategy;
 
         if (!this.algorithms.containsKey(this.defaultAlgorithm)) {
             throw new IllegalArgumentException("未注册的默认算法：" + defaultAlgorithm);
@@ -77,15 +85,39 @@ public class CryptoEngine {
             return plain;
         }
         try {
-            CryptoAlgorithm alg = resolveAlgorithm(algorithm);
-            KeyEntry key = normalizeKey(keyProvider.primary(), alg);
-            byte[] iv = deriveIv(alg, key, plain, queryMode);
-            byte[] cipher = alg.encrypt(plain.getBytes(StandardCharsets.UTF_8), key, iv);
-            return CipherText.format(alg.name(), key.version(), iv, cipher);
+            return encryptWithKey(plain, resolveAlgorithm(algorithm), keyProvider.primary(), queryMode);
         } catch (Exception e) {
             encryptFailures++;
             log.error("字段加密失败，按 {} 策略处理。请检查密钥配置是否有效", failStrategy, e);
             return onEncryptFailure(plain);
+        }
+    }
+
+    private String encryptWithKey(String plain, CryptoAlgorithm alg, KeyEntry source, String queryMode) {
+        KeyEntry key = normalizeKey(source, alg);
+        byte[] iv = deriveIv(alg, key, plain, queryMode);
+        byte[] cipher = alg.encrypt(plain.getBytes(StandardCharsets.UTF_8), key, iv);
+        return CipherText.format(alg.name(), key.version(), iv, cipher);
+    }
+
+    public java.util.List<String> encryptForEquality(String plain, String algorithm) {
+        if (plain == null || plain.isEmpty() || CipherText.isCipher(plain)) {
+            return java.util.Collections.singletonList(plain);
+        }
+        try {
+            CryptoAlgorithm alg = resolveAlgorithm(algorithm);
+            java.util.List<String> values = new java.util.ArrayList<>();
+            for (KeyEntry key : keyProvider.queryKeys()) {
+                values.add(encryptWithKey(plain, alg, key, "EQUAL"));
+            }
+            if (values.isEmpty()) {
+                throw new IllegalStateException("没有可用的查询密钥");
+            }
+            return values;
+        } catch (RuntimeException failure) {
+            encryptFailures++;
+            log.error("等值查询加密失败，按 {} 策略处理", failStrategy, failure);
+            return java.util.Collections.singletonList(onEncryptFailure(plain));
         }
     }
 
@@ -126,7 +158,7 @@ public class CryptoEngine {
             return new String(plain, StandardCharsets.UTF_8);
         } catch (Exception e) {
             decryptFailures++;
-            log.error("字段解密失败，按 {} 策略处理。密文长度 {}", failStrategy,
+            log.error("字段解密失败，按 {} 策略处理。密文长度 {}", decryptFailStrategy,
                     value == null ? 0 : value.length(), e);
             return onDecryptFailure(value);
         }
@@ -326,7 +358,7 @@ public class CryptoEngine {
     }
 
     private String onDecryptFailure(String value) {
-        switch (failStrategy) {
+        switch (decryptFailStrategy) {
             case THROW:
                 throw new IllegalStateException("字段解密失败");
             case NULL:

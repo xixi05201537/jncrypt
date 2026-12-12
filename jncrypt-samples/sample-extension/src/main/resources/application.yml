@@ -28,9 +28,10 @@ jncrypt:
     key: ${JNCRYPT_KEY:extension-demo-key}
     key-version: v1
     algorithm: SM4CBC
-    fail-strategy: RETURN_ORIGINAL
+    fail-strategy: THROW
 
   desensitize:
+    fail-strategy: THROW
     enabled: true
     copy-on-read: true
     max-depth: 8

@@ -19,6 +19,10 @@ public interface KeyProvider {
      */
     KeyEntry byVersion(String version);
 
+    default java.util.Collection<KeyEntry> queryKeys() {
+        return java.util.Collections.singletonList(primary());
+    }
+
     /** 是否支持多版本共存。 */
     default boolean supportsRotation() {
         return false;

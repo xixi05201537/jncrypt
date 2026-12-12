@@ -10,6 +10,7 @@ import com.aoizz.jncrypt.crypto.sm4.Sm4CbcAlgorithm;
 import com.aoizz.jncrypt.crypto.sm4.Sm4EcbDeterministicAlgorithm;
 import com.aoizz.jncrypt.tk.AbstractCryptTypeHandler;
 import com.aoizz.jncrypt.meta.MetaResolver;
+import com.aoizz.jncrypt.mybatis.JncryptDatabaseIdProvider;
 import com.aoizz.jncrypt.mybatis.JncryptInterceptor;
 import com.aoizz.jncrypt.mybatis.StatementFilter;
 import com.aoizz.jncrypt.spi.CryptoAlgorithm;
@@ -45,6 +46,13 @@ import java.util.Map;
 public class JncryptAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(JncryptAutoConfiguration.class);
+
+    @Bean
+    @ConditionalOnMissingBean(org.apache.ibatis.mapping.DatabaseIdProvider.class)
+    @ConditionalOnProperty(prefix = "jncrypt.mybatis", name = "database-type")
+    public JncryptDatabaseIdProvider jncryptDatabaseIdProvider(JncryptProperties properties) {
+        return new JncryptDatabaseIdProvider(properties.getMybatis().getDatabaseType());
+    }
 
     @Bean
     @ConditionalOnMissingBean
@@ -91,7 +99,7 @@ public class JncryptAutoConfiguration {
 
         JncryptProperties.Crypto cfg = properties.getCrypto();
         CryptoEngine engine = new CryptoEngine(algs, keyProvider, cfg.getAlgorithm(),
-                cfg.getFailStrategy());
+                cfg.getFailStrategy(), cfg.getDecryptFailStrategy());
 
         // 类型处理器需要引擎，这里做静态注入
         AbstractCryptTypeHandler.setGlobalEngine(engine);
@@ -128,7 +136,8 @@ public class JncryptAutoConfiguration {
                     + "若一级缓存作用域为 SESSION（默认），缓存会被写入脱敏值，"
                     + "同一会话后续查询可能拿到已脱敏的脏数据");
         }
-        return new DesensitizeProcessor(resolver, walker, copyOnRead);
+        return new DesensitizeProcessor(resolver, walker, copyOnRead,
+                properties.getDesensitize().getFailStrategy());
     }
 
     @Bean

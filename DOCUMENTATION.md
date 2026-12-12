@@ -2,7 +2,7 @@
 
 > 企业级数据安全组件 —— MyBatis 插件驱动的透明脱敏与加解密
 >
-> 版本：`0.1.0-SNAPSHOT`　|　JDK 8+　|　Spring Boot 2.7 / 3.x
+> 版本：`0.1.0`　|　JDK 8+　|　Spring Boot 2.7 / 3.x
 
 ---
 
@@ -25,7 +25,7 @@
 <dependency>
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt-spring-boot-starter</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
 </dependency>
 ```
 
@@ -338,12 +338,15 @@ UNIQUE KEY uk_account_no (account_no)
 ```yaml
 jncrypt:
   crypto:
-    fail-strategy: RETURN_ORIGINAL    # 默认
+    fail-strategy: THROW
+    decrypt-fail-strategy: 'NULL'
+  desensitize:
+    fail-strategy: THROW
 ```
 
 | 策略 | 行为 | 适用 |
 |---|---|---|
-| `RETURN_ORIGINAL` | 返回原值，记录 ERROR 日志与失败计数 | 默认，保证业务不中断 |
+| `RETURN_ORIGINAL` | 返回原值，记录错误 | 显式允许明文降级 |
 | `THROW` | 抛出异常，立即暴露问题 | 合规要求严格 |
 | `NULL` | 返回 null | 业务能处理空值 |
 
@@ -364,11 +367,11 @@ cryptoEngine.encryptFailures();   // 累计加密失败次数
 cryptoEngine.decryptFailures();   // 累计解密失败次数
 ```
 
-### 解密失败时返回 null，不返回密文
+### 解密失败策略
 
 有一个容易忽略的细节：如果解密失败后原样返回密文，上层可能把它当正常值继续处理——例如同时带 `@Desensitize` 的字段会把 `ENC$1$...` 当明文再脱敏一次，得到一个既不是明文也不是完整密文的四不像值。
 
-因此解密失败的字段统一**置为 null**，并记录明确的 ERROR 日志。
+加密与脱敏默认 THROW。解密默认继承加密策略，可用 decrypt-fail-strategy 覆盖。THROW 会抛出异常，其他策略下实体字段置空。直接调用引擎时 RETURN_ORIGINAL 返回输入密文。脱敏失败时 RETURN_ORIGINAL 返回明文，'NULL' 将失败字段置空。YAML 中 'NULL' 必须加引号。
 
 ## 3.6 查询能力边界
 
@@ -406,6 +409,7 @@ jncrypt:
 
 - 新数据用 `v2` 加密；
 - `v1` 的旧密文仍可正常解密；
+- 跨版本查询用 `CryptoEngine.encryptForEquality(plain, algorithm)` 配合 IN 参数绑定，普通等号只查主版本。自定义密钥提供者须实现 queryKeys()。
 - 全部迁移完成后可移除 `legacy-keys`。
 
 ### 生产环境：自定义 KeyProvider
@@ -938,7 +942,7 @@ private String c;
 
 | 值 | 说明 |
 |---|---|
-| `RETURN_ORIGINAL` | 返回原值（默认） |
+| `RETURN_ORIGINAL` | 返回原值（需显式开启） |
 | `THROW` | 抛异常 |
 | `NULL` | 返回 null |
 
@@ -1295,7 +1299,8 @@ jncrypt:
       v0: ${JNCRYPT_LEGACY_KEY}
 
     # 失败策略：RETURN_ORIGINAL | THROW | NULL
-    fail-strategy: RETURN_ORIGINAL
+    fail-strategy: THROW
+    decrypt-fail-strategy: 'NULL'
 
   mybatis:
     # 是否拦截 update 做加密

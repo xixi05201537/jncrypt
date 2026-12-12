@@ -1,5 +1,6 @@
 package com.aoizz.jncrypt.sample.controller;
 
+import com.aoizz.jncrypt.crypto.CryptoEngine;
 import com.aoizz.jncrypt.sample.entity.User;
 import com.aoizz.jncrypt.sample.mapper.UserMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -25,9 +26,11 @@ import java.util.List;
 public class UserController {
 
     private final UserMapper mapper;
+    private final CryptoEngine engine;
 
-    public UserController(UserMapper mapper) {
+    public UserController(UserMapper mapper, CryptoEngine engine) {
         this.mapper = mapper;
+        this.engine = engine;
     }
 
     /**
@@ -55,7 +58,7 @@ public class UserController {
     /** 按账号查询（确定性加密，传明文）。 */
     @GetMapping("/by-account")
     public User byAccount(@RequestParam String accountNo) {
-        return mapper.selectByAccountNo(accountNo);
+        return mapper.selectByAccountCandidates(engine.encryptForEquality(accountNo, null));
     }
 
     /** 按姓名模糊查询（脱敏字段，未加密，可 like）。 */

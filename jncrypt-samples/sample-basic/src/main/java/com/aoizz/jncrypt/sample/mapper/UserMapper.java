@@ -25,6 +25,11 @@ public interface UserMapper extends BaseMapper<User> {
     @Select("SELECT * FROM t_user WHERE account_no = #{accountNo}")
     User selectByAccountNo(@Param("accountNo") String accountNo);
 
+    @Select("<script>SELECT * FROM t_user WHERE account_no IN "
+            + "<foreach collection='values' item='candidate' open='(' separator=',' close=')'>"
+            + "#{candidate}</foreach></script>")
+    User selectByAccountCandidates(@Param("values") List<String> values);
+
     /** 按姓名模糊查询（脱敏字段不加密，可以正常 like）。 */
     @Select("SELECT * FROM t_user WHERE name LIKE CONCAT('%', #{name}, '%')")
     List<User> selectByNameLike(@Param("name") String name);

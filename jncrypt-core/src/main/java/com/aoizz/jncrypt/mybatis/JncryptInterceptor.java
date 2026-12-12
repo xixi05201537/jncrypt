@@ -86,13 +86,7 @@ public class JncryptInterceptor implements Interceptor {
             return invocation.proceed();
         }
 
-        CryptoProcessor.Snapshot snapshot;
-        try {
-            snapshot = cryptoProcessor.encryptInPlace(param);
-        } catch (RuntimeException e) {
-            log.error("写前加密失败，本次按原值执行。statement={}", ms.getId(), e);
-            return invocation.proceed();
-        }
+        CryptoProcessor.Snapshot snapshot = cryptoProcessor.encryptInPlace(param);
 
         try {
             return invocation.proceed();
@@ -117,21 +111,17 @@ public class JncryptInterceptor implements Interceptor {
         // 必须把明文按同样方式加密后再比对。
         CryptoProcessor.Snapshot paramSnapshot = CryptoProcessor.Snapshot.EMPTY;
         if (param != null) {
-            try {
-                CandidateTypes types = candidateTypes(ms);
+            CandidateTypes types = candidateTypes(ms);
 
-                // MyBatis-Plus Wrapper：参数在 ew.paramNameValuePairs 里，
-                // 参数名是自动生成的 MPGENVAL1，与字段名无关，
-                // 必须先从 Wrapper 的 SQL 片段反推「参数键 → 列名」。
-                paramSnapshot = cryptoProcessor.encryptWrapperParams(
+            // MyBatis-Plus Wrapper：参数在 ew.paramNameValuePairs 里，
+            // 参数名是自动生成的 MPGENVAL1，与字段名无关，
+            // 必须先从 Wrapper 的 SQL 片段反推「参数键 → 列名」。
+            paramSnapshot = cryptoProcessor.encryptWrapperParams(
+                    param, types.types, types.columnToProperty);
+
+            if (paramSnapshot.isEmpty()) {
+                paramSnapshot = cryptoProcessor.encryptQueryParameters(
                         param, types.types, types.columnToProperty);
-
-                if (paramSnapshot.isEmpty()) {
-                    paramSnapshot = cryptoProcessor.encryptQueryParameters(
-                            param, types.types, types.columnToProperty);
-                }
-            } catch (RuntimeException e) {
-                log.warn("查询条件加密失败，本次按原值执行。statement={}", ms.getId(), e);
             }
         }
 
@@ -147,21 +137,8 @@ public class JncryptInterceptor implements Interceptor {
         }
 
         // 结果：先解密、后脱敏。同一字段同时带两个注解时顺序必须是「解密 → 脱敏」
-        try {
-            cryptoProcessor.decryptInPlace(result);
-        } catch (RuntimeException e) {
-            log.warn("结果解密失败，继续执行脱敏。statement={}", ms.getId(), e);
-        }
-
-        if (!desensitizeEnabled) {
-            return result;
-        }
-        try {
-            return desensitizeProcessor.desensitize(result);
-        } catch (RuntimeException e) {
-            log.error("结果脱敏失败，返回未脱敏结果。statement={}", ms.getId(), e);
-            return result;
-        }
+        cryptoProcessor.decryptInPlace(result);
+        return desensitizeEnabled ? desensitizeProcessor.desensitize(result) : result;
     }
 
     /**

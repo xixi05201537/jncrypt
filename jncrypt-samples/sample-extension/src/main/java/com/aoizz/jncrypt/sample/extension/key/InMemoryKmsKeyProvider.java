@@ -46,7 +46,7 @@ public class InMemoryKmsKeyProvider implements KeyProvider {
     private static final Logger log = LoggerFactory.getLogger(InMemoryKmsKeyProvider.class);
 
     /** 当前主密钥版本 —— 新数据用它加密。 */
-    private static final String CURRENT_VERSION = "v2";
+    private volatile String currentVersion = "v2";
 
     /** 版本 → 密钥。真实场景由 KMS 提供。 */
     private final Map<String, KeyEntry> keys = new ConcurrentHashMap<>();
@@ -56,12 +56,17 @@ public class InMemoryKmsKeyProvider implements KeyProvider {
         keys.put("v1", new KeyEntry("v1", hex("0123456789abcdeffedcba9876543210")));
         keys.put("v2", new KeyEntry("v2", hex("fedcba98765432100123456789abcdef")));
 
-        log.info("模拟 KMS 已加载密钥版本：{}，当前主密钥：{}", keys.keySet(), CURRENT_VERSION);
+        log.info("模拟 KMS 已加载密钥版本：{}，当前主密钥：{}", keys.keySet(), currentVersion);
     }
 
     @Override
     public KeyEntry primary() {
-        return keys.get(CURRENT_VERSION);
+        return keys.get(currentVersion);
+    }
+
+    @Override
+    public java.util.Collection<KeyEntry> queryKeys() {
+        return keys.values();
     }
 
     /**
@@ -96,7 +101,7 @@ public class InMemoryKmsKeyProvider implements KeyProvider {
         if (!keys.containsKey(version)) {
             throw new IllegalArgumentException("未知密钥版本：" + version);
         }
-        keys.put(CURRENT_VERSION, keys.get(version));
+        currentVersion = version;
         log.info("密钥已轮换，当前主密钥：{}", version);
     }
 

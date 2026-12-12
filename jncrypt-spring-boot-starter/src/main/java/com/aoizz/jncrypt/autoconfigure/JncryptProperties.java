@@ -55,6 +55,16 @@ public class JncryptProperties {
 
     /** 脱敏配置。 */
     public static class Desensitize {
+        private FailStrategy failStrategy = FailStrategy.THROW;
+
+        public FailStrategy getFailStrategy() {
+            return failStrategy;
+        }
+
+        public void setFailStrategy(FailStrategy failStrategy) {
+            this.failStrategy = failStrategy;
+        }
+
 
         private boolean enabled = true;
 
@@ -143,7 +153,16 @@ public class JncryptProperties {
         private Map<String, String> legacyKeys = new LinkedHashMap<>();
 
         /** 加解密失败策略。 */
-        private FailStrategy failStrategy = FailStrategy.RETURN_ORIGINAL;
+        private FailStrategy failStrategy = FailStrategy.THROW;
+        private FailStrategy decryptFailStrategy;
+
+        public FailStrategy getDecryptFailStrategy() {
+            return decryptFailStrategy;
+        }
+
+        public void setDecryptFailStrategy(FailStrategy decryptFailStrategy) {
+            this.decryptFailStrategy = decryptFailStrategy;
+        }
 
         public boolean isEnabled() {
             return enabled;
@@ -196,6 +215,16 @@ public class JncryptProperties {
 
     /** MyBatis 集成配置。 */
     public static class Mybatis {
+        private String databaseType;
+
+        public String getDatabaseType() {
+            return databaseType;
+        }
+
+        public void setDatabaseType(String databaseType) {
+            this.databaseType = databaseType;
+        }
+
 
         /** 是否拦截 update 做加密。 */
         private boolean interceptWrite = true;

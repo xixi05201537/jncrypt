@@ -1,6 +1,7 @@
 package com.aoizz.jncrypt.core;
 
 import com.aoizz.jncrypt.desensitize.DesensitizeMeta;
+import com.aoizz.jncrypt.enums.FailStrategy;
 import com.aoizz.jncrypt.meta.FieldMeta;
 import com.aoizz.jncrypt.meta.MetaResolver;
 import org.slf4j.Logger;
@@ -13,7 +14,6 @@ import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 脱敏处理器。
@@ -39,6 +39,7 @@ public class DesensitizeProcessor {
     private final MetaResolver resolver;
     private final ObjectGraphWalker walker;
     private final boolean copyOnRead;
+    private final FailStrategy failStrategy;
 
     public DesensitizeProcessor(MetaResolver resolver, ObjectGraphWalker walker) {
         this(resolver, walker, true);
@@ -51,6 +52,12 @@ public class DesensitizeProcessor {
      *                   会把脱敏值写进缓存，导致同会话后续查询拿到脏数据。仅在确认无缓存依赖时使用。</p>
      */
     public DesensitizeProcessor(MetaResolver resolver, ObjectGraphWalker walker, boolean copyOnRead) {
+        this(resolver, walker, copyOnRead, FailStrategy.THROW);
+    }
+
+    public DesensitizeProcessor(MetaResolver resolver, ObjectGraphWalker walker,
+                                boolean copyOnRead, FailStrategy failStrategy) {
+        this.failStrategy = java.util.Objects.requireNonNull(failStrategy, "failStrategy");
         this.resolver = resolver;
         this.walker = walker;
         this.copyOnRead = copyOnRead;
@@ -72,7 +79,7 @@ public class DesensitizeProcessor {
             maskInPlace(root);
             return root;
         }
-        Set<Object> copied = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<Object, Object> copied = new IdentityHashMap<>();
         return copyAndMask(root, copied, 0);
     }
 
@@ -85,7 +92,7 @@ public class DesensitizeProcessor {
                 return;
             }
             Object masked = maskValue(value, field);
-            if (masked != null && masked != value) {
+            if (masked != value) {
                 field.set(owner, masked);
             }
         });
@@ -97,7 +104,7 @@ public class DesensitizeProcessor {
      * <p>只复制「这条路径上出现脱敏规则」的分支，其余保持原引用。
      * 判断方式是先看自身是否有规则字段，再递归子节点。</p>
      */
-    private Object copyAndMask(Object value, Set<Object> copied, int depth) {
+    private Object copyAndMask(Object value, Map<Object, Object> copied, int depth) {
         if (value == null || depth > walker.maxDepth()) {
             return value;
         }
@@ -106,8 +113,8 @@ public class DesensitizeProcessor {
         }
 
         // 已经复制过的对象直接返回副本，保持图结构一致（含环）
-        if (copied.contains(value)) {
-            return value;
+        if (copied.containsKey(value)) {
+            return copied.get(value);
         }
 
         Class<?> type = value.getClass();
@@ -128,12 +135,9 @@ public class DesensitizeProcessor {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private Object copyList(List<?> list, Set<Object> copied, int depth) {
-        if (copied.contains(list)) {
-            return list;
-        }
+    private Object copyList(List<?> list, Map<Object, Object> copied, int depth) {
         List<Object> out = new ArrayList<>(list.size());
-        copied.add(list);
+        copied.put(list, out);
         boolean changed = false;
         for (Object item : list) {
             Object masked = copyAndMask(item, copied, depth + 1);
@@ -145,10 +149,7 @@ public class DesensitizeProcessor {
     }
 
     @SuppressWarnings("unchecked")
-    private Object copyCollection(Collection<?> c, Set<Object> copied, int depth) {
-        if (copied.contains(c)) {
-            return c;
-        }
+    private Object copyCollection(Collection<?> c, Map<Object, Object> copied, int depth) {
         Collection<Object> out;
         try {
             Constructor<?> ctor = c.getClass().getDeclaredConstructor();
@@ -158,7 +159,7 @@ public class DesensitizeProcessor {
             // 无法无参构造（如 Arrays.asList 返回的内部类）时退化为 ArrayList
             out = new ArrayList<>(c.size());
         }
-        copied.add(c);
+        copied.put(c, out);
         boolean changed = false;
         for (Object item : c) {
             Object masked = copyAndMask(item, copied, depth + 1);
@@ -169,10 +170,7 @@ public class DesensitizeProcessor {
     }
 
     @SuppressWarnings("unchecked")
-    private Object copyMap(Map<?, ?> map, Set<Object> copied, int depth) {
-        if (copied.contains(map)) {
-            return map;
-        }
+    private Object copyMap(Map<?, ?> map, Map<Object, Object> copied, int depth) {
         Map<Object, Object> out;
         try {
             Constructor<?> ctor = map.getClass().getDeclaredConstructor();
@@ -181,7 +179,7 @@ public class DesensitizeProcessor {
         } catch (ReflectiveOperationException e) {
             out = new java.util.LinkedHashMap<>(map.size());
         }
-        copied.add(map);
+        copied.put(map, out);
         boolean changed = false;
         for (Map.Entry<?, ?> e : map.entrySet()) {
             Object masked = copyAndMask(e.getValue(), copied, depth + 1);
@@ -193,13 +191,10 @@ public class DesensitizeProcessor {
         return changed ? out : map;
     }
 
-    private Object copyArray(Object array, Set<Object> copied, int depth) {
-        if (copied.contains(array)) {
-            return array;
-        }
+    private Object copyArray(Object array, Map<Object, Object> copied, int depth) {
         int len = java.lang.reflect.Array.getLength(array);
         Object out = java.lang.reflect.Array.newInstance(array.getClass().getComponentType(), len);
-        copied.add(array);
+        copied.put(array, out);
         boolean changed = false;
         for (int i = 0; i < len; i++) {
             Object item = java.lang.reflect.Array.get(array, i);
@@ -215,91 +210,25 @@ public class DesensitizeProcessor {
      *
      * <p>若该实体（及其可达子图）完全没有脱敏规则，返回原引用。</p>
      */
-    private Object copyEntity(Object entity, Set<Object> copied, int depth) {
-        if (copied.contains(entity)) {
-            return entity;
-        }
+    private Object copyEntity(Object entity, Map<Object, Object> copied, int depth) {
         com.aoizz.jncrypt.meta.EntityMeta meta = resolver.resolve(entity.getClass());
         if (meta == null || meta.isEmpty()) {
             return entity;
         }
 
         // 先判断：自身有规则字段吗？没有则先尝试浅层探测子节点是否有规则
-        FieldMeta[] maskFields = null;
-        boolean selfHasMask = false;
-        for (FieldMeta f : meta.fields()) {
-            if (f.hasDesensitize()) {
-                selfHasMask = true;
-                break;
-            }
-        }
-
-        if (!selfHasMask) {
-            // 自身无规则：只有子图含规则时才需要复制本层
-            Object[] subResults = new Object[meta.fields().size()];
-            boolean anyChildChanged = false;
-            List<FieldMeta> fields = meta.fields();
-            for (int i = 0; i < fields.size(); i++) {
-                FieldMeta f = fields.get(i);
-                if (!f.traversable()) {
-                    continue;
-                }
-                Object child = f.get(entity);
-                if (child == null) {
-                    continue;
-                }
-                Object masked = copyAndMask(child, copied, depth + 1);
-                subResults[i] = masked;
-                anyChildChanged |= masked != child;
-            }
-            if (!anyChildChanged) {
-                copied.add(entity);
-                return entity;
-            }
-            // 子节点有变化 → 必须复制本层并挂上新的子引用
-            Object copy = shallowCopy(entity);
-            if (copy == null) {
-                // 无法复制时退化为原地修改（记录告警，便于用户排查）
-                log.warn("类型 {} 无法复制，嵌套脱敏将原地生效，可能污染一级缓存。"
-                        + "建议为实体提供无参构造方法", entity.getClass().getName());
-                for (int i = 0; i < fields.size(); i++) {
-                    if (subResults[i] != null) {
-                        fields.get(i).set(entity, subResults[i]);
-                    }
-                }
-                copied.add(entity);
-                return entity;
-            }
-            copied.add(entity);
-            for (int i = 0; i < fields.size(); i++) {
-                if (subResults[i] != null) {
-                    fields.get(i).set(copy, subResults[i]);
-                }
-            }
-            return copy;
-        }
-
-        // 自身有脱敏规则：必须复制
         Object copy = shallowCopy(entity);
         if (copy == null) {
-            log.warn("类型 {} 无法复制，脱敏将原地生效，可能污染一级缓存。"
-                    + "建议为实体提供无参构造方法", entity.getClass().getName());
             copy = entity;
-            copied.add(entity);
-        } else {
-            copied.add(entity);
         }
-
+        copied.put(entity, copy);
         for (FieldMeta f : meta.fields()) {
             Object raw = f.get(entity);
             if (raw == null) {
                 continue;
             }
             if (f.hasDesensitize()) {
-                Object masked = maskValue(raw, f);
-                if (masked != null) {
-                    f.set(copy, masked);
-                }
+                f.set(copy, maskValue(raw, f));
             } else if (f.traversable()) {
                 Object childMasked = copyAndMask(raw, copied, depth + 1);
                 if (childMasked != raw) {
@@ -328,10 +257,17 @@ public class DesensitizeProcessor {
             if (masked.equals(s)) {
                 return raw;
             }
-            return fromText(masked, f.type());
-        } catch (RuntimeException e) {
-            log.warn("字段 {} 脱敏失败，保留原值", f, e);
-            return raw;
+            Object result = fromText(masked, f.type());
+            if (result == null) {
+                throw new IllegalArgumentException("无法写入脱敏结果：" + f);
+            }
+            return result;
+        } catch (RuntimeException failure) {
+            if (failStrategy == FailStrategy.THROW) {
+                throw new IllegalStateException("字段脱敏失败：" + f, failure);
+            }
+            log.warn("字段 {} 脱敏失败，使用 {} 策略", f, failStrategy);
+            return failStrategy == FailStrategy.NULL ? null : raw;
         }
     }
 

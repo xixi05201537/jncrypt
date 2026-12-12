@@ -7,13 +7,21 @@
     <parent>
         <groupId>com.aoizz</groupId>
         <artifactId>jncrypt</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.1.0</version>
     </parent>
 
     <artifactId>jncrypt-samples</artifactId>
     <packaging>pom</packaging>
     <name>jncrypt-samples</name>
     <description>示例工程：基础用法 + 扩展用法</description>
+
+    <!-- 示例工程只用于演示，不发布到 Maven 仓库 -->
+    <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <maven.install.skip>true</maven.install.skip>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <maven.source.skip>true</maven.source.skip>
+    </properties>
 
     <modules>
         <module>sample-basic</module>

@@ -6,11 +6,40 @@
 
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>pom</packaging>
 
     <name>jncrypt</name>
     <description>企业级数据安全组件：MyBatis 插件驱动的透明脱敏与加解密</description>
+    <url>https://github.com/xixi05201537/jncrypt</url>
+
+    <!-- ═══════════════════════════════════════════════════════════
+         发布到 Maven 仓库必需的元数据
+         Maven Central 强制要求：name / description / url /
+         licenses / developers / scm 六项齐全，缺失会被审核驳回
+         ═══════════════════════════════════════════════════════════ -->
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <id>xixi05201537</id>
+            <name>xixi05201537</name>
+            <url>https://github.com/xixi05201537</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:git://github.com/xixi05201537/jncrypt.git</connection>
+        <developerConnection>scm:git:ssh://github.com/xixi05201537/jncrypt.git</developerConnection>
+        <url>https://github.com/xixi05201537/jncrypt</url>
+        <tag>HEAD</tag>
+    </scm>
 
     <modules>
         <module>jncrypt-core</module>
@@ -135,7 +164,99 @@
                         <argLine>-Dfile.encoding=UTF-8</argLine>
                     </configuration>
                 </plugin>
+
+                <!-- ═──────────────────────────────────────────────
+                     发布用插件：Maven Central 强制要求上传
+                     -sources.jar 与 -javadoc.jar，否则审核驳回
+                     ═────────────────────────────────────────────── -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>3.3.1</version>
+                    <executions>
+                        <execution>
+                            <id>attach-sources</id>
+                            <goals><goal>jar-no-fork</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-javadoc-plugin</artifactId>
+                    <version>3.11.2</version>
+                    <configuration>
+                        <encoding>UTF-8</encoding>
+                        <charset>UTF-8</charset>
+                        <docencoding>UTF-8</docencoding>
+                        <!-- 中文注释 + JDK 8 目标，关掉严格校验避免构建失败 -->
+                        <doclint>none</doclint>
+                        <quiet>true</quiet>
+                        <failOnError>true</failOnError>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>attach-javadocs</id>
+                            <goals><goal>jar</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
+
+                <!-- GPG 签名：Maven Central 强制要求每个产物都有 .asc 签名 -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-gpg-plugin</artifactId>
+                    <version>3.2.7</version>
+                    <configuration>
+                        <bestPractices>true</bestPractices>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>sign-artifacts</id>
+                            <phase>verify</phase>
+                            <goals><goal>sign</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
             </plugins>
         </pluginManagement>
     </build>
+
+    <profiles>
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.12.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central-portal</publishingServerId>
+                            <autoPublish>false</autoPublish>
+                            <waitUntil>VALIDATED</waitUntil>
+                            <excludeArtifacts>
+                                <excludeArtifact>jncrypt-samples</excludeArtifact>
+                                <excludeArtifact>sample-basic</excludeArtifact>
+                                <excludeArtifact>sample-extension</excludeArtifact>
+                            </excludeArtifacts>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

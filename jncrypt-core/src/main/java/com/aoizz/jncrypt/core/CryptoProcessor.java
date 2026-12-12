@@ -66,29 +66,34 @@ public class CryptoProcessor {
         if (root == null) {
             return snapshot;
         }
-        walker.walk(root, (owner, field, value) -> {
-            if (!field.hasEncrypt()) {
-                return;
-            }
-            if (deterministicOnly && !isDeterministic(field)) {
-                return;
-            }
-            String plain = asText(value);
-            if (plain == null || plain.isEmpty()) {
-                return;
-            }
-            // 已是密文则跳过，防止 TypeHandler 与拦截器叠加时二次加密
-            if (engine.isCipher(plain)) {
-                return;
-            }
-            String cipher = engine.encrypt(plain, field.algorithm(), field.queryMode());
-            if (cipher == null || cipher.equals(plain)) {
-                return;
-            }
-            snapshot.record(owner, field, value);
-            field.set(owner, cipher);
-        });
-        return snapshot;
+        try {
+            walker.walk(root, (owner, field, value) -> {
+                if (!field.hasEncrypt()) {
+                    return;
+                }
+                if (deterministicOnly && !isDeterministic(field)) {
+                    return;
+                }
+                String plain = asText(value);
+                if (plain == null || plain.isEmpty()) {
+                    return;
+                }
+                // 已是密文则跳过，防止 TypeHandler 与拦截器叠加时二次加密
+                if (engine.isCipher(plain)) {
+                    return;
+                }
+                String cipher = engine.encrypt(plain, field.algorithm(), field.queryMode());
+                if (plain.equals(cipher)) {
+                    return;
+                }
+                snapshot.record(owner, field, value);
+                field.set(owner, cipher);
+            });
+            return snapshot;
+        } catch (RuntimeException failure) {
+            snapshot.restore();
+            throw failure;
+        }
     }
 
     /** 该字段是否使用确定性加密，因而可用于查询条件。 */
@@ -132,39 +137,44 @@ public class CryptoProcessor {
         }
         // 形态 1：实体/集合/嵌套，交给通用遍历
         Snapshot snapshot = encryptInPlace(param, true);
+        try {
 
-        // 形态 2：Map 里的裸标量参数，按参数名匹配
-        if (!(param instanceof java.util.Map)) {
-            return snapshot;
-        }
-        java.util.Map<?, ?> map = (java.util.Map<?, ?>) param;
-        if (candidateTypes == null || candidateTypes.isEmpty()) {
-            return snapshot;
-        }
+            // 形态 2：Map 里的裸标量参数，按参数名匹配
+            if (!(param instanceof java.util.Map)) {
+                return snapshot;
+            }
+            java.util.Map<?, ?> map = (java.util.Map<?, ?>) param;
+            if (candidateTypes == null || candidateTypes.isEmpty()) {
+                return snapshot;
+            }
 
-        for (java.util.Map.Entry<?, ?> e : map.entrySet()) {
-            Object key = e.getKey();
-            Object value = e.getValue();
-            if (!(key instanceof String) || !(value instanceof CharSequence)) {
-                continue;
+            for (java.util.Map.Entry<?, ?> e : map.entrySet()) {
+                Object key = e.getKey();
+                Object value = e.getValue();
+                if (!(key instanceof String) || !(value instanceof CharSequence)) {
+                    continue;
+                }
+                String paramName = (String) key;
+                String text = value.toString();
+                if (text.isEmpty() || engine.isCipher(text)) {
+                    continue;
+                }
+                FieldMeta field = resolveQueryField(candidateTypes, columnToProperty, paramName);
+                if (field == null) {
+                    continue;
+                }
+                String cipher = engine.encrypt(text, field.algorithm(), field.queryMode());
+                if (text.equals(cipher)) {
+                    continue;
+                }
+                snapshot.recordNamed(map, paramName, value);
+                putRaw(map, paramName, cipher);
             }
-            String paramName = (String) key;
-            String text = value.toString();
-            if (text.isEmpty() || engine.isCipher(text)) {
-                continue;
-            }
-            FieldMeta field = resolveQueryField(candidateTypes, columnToProperty, paramName);
-            if (field == null) {
-                continue;
-            }
-            String cipher = engine.encrypt(text, field.algorithm(), field.queryMode());
-            if (cipher == null || cipher.equals(text)) {
-                continue;
-            }
-            snapshot.recordNamed(map, paramName, value);
-            putRaw(map, paramName, cipher);
+            return snapshot;
+        } catch (RuntimeException failure) {
+            snapshot.restore();
+            throw failure;
         }
-        return snapshot;
     }
 
     /**
@@ -279,56 +289,61 @@ public class CryptoProcessor {
 
         Snapshot snapshot = new Snapshot();
 
-        // 形态 A：new QueryWrapper<>(entity) —— MP 在 getSqlSegment 之后
-        // 才根据 entity 动态生成条件，pairs 为空，必须直接改实体字段值。
-        Object wrapperEntity = com.aoizz.jncrypt.mybatis.MybatisPlusWrapperSupport.entity(wrapper);
-        if (wrapperEntity != null) {
-            Snapshot entitySnapshot = encryptInPlace(wrapperEntity, true);
-            snapshot.mergeFrom(entitySnapshot);
-        }
+        try {
+            // 形态 A：new QueryWrapper<>(entity) —— MP 在 getSqlSegment 之后
+            // 才根据 entity 动态生成条件，pairs 为空，必须直接改实体字段值。
+            Object wrapperEntity = com.aoizz.jncrypt.mybatis.MybatisPlusWrapperSupport.entity(wrapper);
+            if (wrapperEntity != null) {
+                Snapshot entitySnapshot = encryptInPlace(wrapperEntity, true);
+                snapshot.mergeFrom(entitySnapshot);
+            }
 
-        java.util.Map<String, String> keyToColumn =
-                com.aoizz.jncrypt.mybatis.MybatisPlusWrapperSupport.paramKeyToColumn(wrapper);
-        if (keyToColumn.isEmpty()) {
+            java.util.Map<String, String> keyToColumn =
+                    com.aoizz.jncrypt.mybatis.MybatisPlusWrapperSupport.paramKeyToColumn(wrapper);
+            if (keyToColumn.isEmpty()) {
+                return snapshot;
+            }
+
+            java.util.Map<String, Object> pairs =
+                    com.aoizz.jncrypt.mybatis.MybatisPlusWrapperSupport.paramNameValuePairs(wrapper);
+            if (pairs == null || pairs.isEmpty()) {
+                return snapshot;
+            }
+
+            for (java.util.Map.Entry<String, String> entry : keyToColumn.entrySet()) {
+                String paramKey = entry.getKey();
+                String column = entry.getValue();
+
+                Object current = pairs.get(paramKey);
+                if (!(current instanceof CharSequence)) {
+                    continue;
+                }
+                String text = current.toString();
+                if (text.isEmpty() || engine.isCipher(text)) {
+                    continue;
+                }
+
+                FieldMeta field = resolveQueryField(candidateTypes, columnToProperty, column);
+                if (field == null) {
+                    // 列名反查不到字段时，再试参数键本身（某些 MP 版本会把属性名当键）
+                    field = resolveQueryField(candidateTypes, columnToProperty, paramKey);
+                }
+                if (field == null) {
+                    continue;
+                }
+
+                String cipher = engine.encrypt(text, field.algorithm(), field.queryMode());
+                if (text.equals(cipher)) {
+                    continue;
+                }
+                snapshot.recordNamed(pairs, paramKey, current);
+                pairs.put(paramKey, cipher);
+            }
             return snapshot;
+        } catch (RuntimeException failure) {
+            snapshot.restore();
+            throw failure;
         }
-
-        java.util.Map<String, Object> pairs =
-                com.aoizz.jncrypt.mybatis.MybatisPlusWrapperSupport.paramNameValuePairs(wrapper);
-        if (pairs == null || pairs.isEmpty()) {
-            return snapshot;
-        }
-
-        for (java.util.Map.Entry<String, String> entry : keyToColumn.entrySet()) {
-            String paramKey = entry.getKey();
-            String column = entry.getValue();
-
-            Object current = pairs.get(paramKey);
-            if (!(current instanceof CharSequence)) {
-                continue;
-            }
-            String text = current.toString();
-            if (text.isEmpty() || engine.isCipher(text)) {
-                continue;
-            }
-
-            FieldMeta field = resolveQueryField(candidateTypes, columnToProperty, column);
-            if (field == null) {
-                // 列名反查不到字段时，再试参数键本身（某些 MP 版本会把属性名当键）
-                field = resolveQueryField(candidateTypes, columnToProperty, paramKey);
-            }
-            if (field == null) {
-                continue;
-            }
-
-            String cipher = engine.encrypt(text, field.algorithm(), field.queryMode());
-            if (cipher == null || cipher.equals(text)) {
-                continue;
-            }
-            snapshot.recordNamed(pairs, paramKey, current);
-            pairs.put(paramKey, cipher);
-        }
-        return snapshot;
     }
 
     /** 在候选类型里按字段名查找确定性加密字段。 */

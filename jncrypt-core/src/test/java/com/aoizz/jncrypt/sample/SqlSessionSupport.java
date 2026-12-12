@@ -59,15 +59,19 @@ final class SqlSessionSupport {
     static SqlSessionFactory createFactory(DataSource ds, boolean desensitizeEnabled,
                                           boolean encryptEnabled, StatementFilter filter,
                                           String key) {
-        MetaResolver resolver = new MetaResolver();
-        ObjectGraphWalker walker = new ObjectGraphWalker(resolver, 8);
-
         Map<String, CryptoAlgorithm> algs = new HashMap<>();
         algs.put(Sm4CbcAlgorithm.NAME, new Sm4CbcAlgorithm());
 
         CryptoEngine cryptoEngine = new CryptoEngine(algs,
                 new StaticKeyProvider(key, "v1"), Sm4CbcAlgorithm.NAME, FailStrategy.RETURN_ORIGINAL);
+        return createFactory(ds, desensitizeEnabled, encryptEnabled, filter, cryptoEngine);
+    }
 
+    static SqlSessionFactory createFactory(DataSource ds, boolean desensitizeEnabled,
+                                          boolean encryptEnabled, StatementFilter filter,
+                                          CryptoEngine cryptoEngine) {
+        MetaResolver resolver = new MetaResolver();
+        ObjectGraphWalker walker = new ObjectGraphWalker(resolver, 8);
         CryptoProcessor cryptoProcessor = new CryptoProcessor(resolver, walker, cryptoEngine);
         DesensitizeProcessor desensitizeProcessor =
                 new DesensitizeProcessor(resolver, walker);

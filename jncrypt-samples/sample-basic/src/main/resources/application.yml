@@ -31,9 +31,11 @@ jncrypt:
     key-version: v1
     algorithm: SM4CBC
     # 加解密失败时的行为：RETURN_ORIGINAL（不炸业务）| THROW | NULL
-    fail-strategy: RETURN_ORIGINAL
+    fail-strategy: THROW
+    decrypt-fail-strategy: 'NULL'
 
   desensitize:
+    fail-strategy: THROW
     enabled: true
     # 写时复制：脱敏返回副本，保护 MyBatis 一级缓存里的明文
     copy-on-read: true
