@@ -18,7 +18,7 @@ import java.lang.annotation.Target;
  * private String mobile;          // 13812345678 → 138****5678
  *
  * // 自定义保留首尾位数（即自定义起始/结束位置）
- * @Desensitize(rule = DesensitizeRule.RETAIN, prefixKeep = 2, suffixKeep = 2)
+ * @Desensitize(prefixKeep = 2, suffixKeep = 2)
  * private String secret;          // abcdefgh → ab****gh
  *
  * // 自定义处理器
@@ -33,21 +33,19 @@ import java.lang.annotation.Target;
 @Documented
 public @interface Desensitize {
 
-    /** 内置规则。配合 {@link #handler()} 时可写 {@link DesensitizeRule#CUSTOM}。 */
+    /** 内置规则。CUSTOM 未指定处理器和保留位数时全部遮蔽。 */
     DesensitizeRule rule() default DesensitizeRule.CUSTOM;
 
     /** 自定义处理器。指定后优先于 {@link #rule()}。 */
     Class<? extends DesensitizeHandler> handler() default DesensitizeHandler.class;
 
     /**
-     * 保留前 n 位（起始位置保留位数）；-1 表示使用规则自身的默认值。
-     *
-     * <p>对 {@link DesensitizeRule#RETAIN} 必填（未填时默认 3），
-     * 也可用于覆盖其它规则的默认保留位数。</p>
+     * 保留前 n 位，-1 表示未指定。无自定义处理器时，任一侧非负即使用 RETAIN，另一侧未填按 0。
+     * 不可与 PASSWORD、HIDE 混用。显式 RETAIN 两侧均未指定时保留前 3 后 4 位。
      */
     int prefixKeep() default -1;
 
-    /** 保留后 n 位（结束位置保留位数）；-1 表示使用规则自身的默认值。 */
+    /** 保留后 n 位，默认值和优先级见 {@link #prefixKeep()}。 */
     int suffixKeep() default -1;
 
     /** 遮蔽字符。 */

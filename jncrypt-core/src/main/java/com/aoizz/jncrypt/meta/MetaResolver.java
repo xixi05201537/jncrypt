@@ -147,11 +147,9 @@ public class MetaResolver {
 
         if (hasDesensitize) {
             dMeta = buildDesensitizeMeta(field, d);
-            handler = resolveHandler(field, d);
+            handler = resolveHandler(d, dMeta.rule());
             if (handler == null) {
-                log.warn("字段 {} 的脱敏规则无法解析，已忽略", field);
-                hasDesensitize = false;
-                dMeta = null;
+                throw new IllegalStateException("无法解析脱敏规则 " + dMeta.rule() + ": " + field);
             }
         }
 
@@ -228,27 +226,24 @@ public class MetaResolver {
         int suffix = d.suffixKeep();
         char mask = d.maskChar();
 
-        // RETAIN 未显式指定时按 3/4 兜底，避免把全文露出
-        if (rule == DesensitizeRule.RETAIN) {
-            if (prefix < 0) {
+        if (d.handler() == DesensitizeHandler.class) {
+            if (prefix >= 0 || suffix >= 0) {
+                if (rule == DesensitizeRule.PASSWORD || rule == DesensitizeRule.HIDE) {
+                    throw new IllegalArgumentException(field + ": " + rule + " 不能与 prefixKeep 或 suffixKeep 同时使用");
+                }
+                rule = DesensitizeRule.RETAIN;
+            } else if (rule == DesensitizeRule.CUSTOM) {
+                rule = DesensitizeRule.HIDE;
+            } else if (rule == DesensitizeRule.RETAIN) {
                 prefix = 3;
-            }
-            if (suffix < 0) {
                 suffix = 4;
             }
-        } else {
-            if (prefix < 0) {
-                prefix = 0;
-            }
-            if (suffix < 0) {
-                suffix = 0;
-            }
         }
-        return new DesensitizeMeta(rule, prefix, suffix, mask,
+        return new DesensitizeMeta(rule, Math.max(0, prefix), Math.max(0, suffix), mask,
                 field.getName(), field.getDeclaringClass().getName());
     }
 
-    private DesensitizeHandler resolveHandler(Field field, Desensitize d) {
+    private DesensitizeHandler resolveHandler(Desensitize d, DesensitizeRule rule) {
         Class<? extends DesensitizeHandler> hc = d.handler();
         if (hc != DesensitizeHandler.class) {
             return handlerCache.computeIfAbsent(hc, c -> {
@@ -260,11 +255,7 @@ public class MetaResolver {
                 }
             });
         }
-        DesensitizeHandler builtin = BuiltinRules.get(d.rule());
-        if (builtin == null) {
-            log.warn("字段 {} 未指定 handler 且规则 {} 无内置实现", field, d.rule());
-        }
-        return builtin;
+        return BuiltinRules.get(rule);
     }
 
     /** 缓存大小，供测试与监控使用。 */

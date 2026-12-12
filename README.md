@@ -10,7 +10,7 @@
 <dependency>
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt-spring-boot-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1</version>
 </dependency>
 ```
 
@@ -20,7 +20,7 @@ Starter 已包含 Core。非 Spring Boot 项目可单独引入：
 <dependency>
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt-core</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1</version>
 </dependency>
 ```
 
@@ -171,11 +171,30 @@ User selectByAccountNo(@Param("accountNo") String accountNo);   // 传明文即�
 规则引擎有「宁可多遮」的保护：**当保留位数之和 ≥ 字符串长度时整体遮蔽**，不保留任何原文。
 例如 4 位邮箱本地部分 `lisi` 按「保留前 4」会整体遮蔽为 `****`，而不是原样输出。
 
+### 脱敏优先级与冲突示例
+
+**`handler` 最高优先级，其次是保留位数，再次是内置规则，最后默认全遮蔽。**
+指定处理器后，`rule`、`prefixKeep`、`suffixKeep` 和 `maskChar` 仍通过 `DesensitizeMeta` 传给它。
+处理器决定如何使用这些参数，框架不会再执行一次内置脱敏。
+
+以 `13812348000` 为例，下表使用静态导入的枚举常量：
+
+| 注解 | 结果 | 原因 |
+|---|---|---|
+| `@Desensitize(rule = MOBILE)` | `138****8000` | 手机号规则 |
+| `@Desensitize(rule = MOBILE, prefixKeep = 2, suffixKeep = 1)` | `13********0` | 保留位数覆盖手机号规则 |
+| `@Desensitize(suffixKeep = 4)` | `*******8000` | 只保留末尾 |
+| `@Desensitize(rule = HIDE, prefixKeep = 1)` | 配置异常 | 无处理器时，`HIDE` 和 `PASSWORD` 禁止与保留位数混用 |
+| `@Desensitize(handler = MyHandler.class, rule = MOBILE, prefixKeep = 2)` | `1###` | 下文的 `MyHandler` 固定取首字符并追加三个 `#` |
+| `@Desensitize` | `***********` | 默认全遮蔽 |
+
+更多边界情况和读取参数的处理器示例见[使用文档 §4.4](DOCUMENTATION.md#44-自定义脱敏)。
+
 ### 自定义脱敏的三种方式
 
 ```java
-// 1. 内置规则 + 自定义保留位数
-@Desensitize(rule = DesensitizeRule.RETAIN, prefixKeep = 2, suffixKeep = 2)
+// 1. 自定义保留位数
+@Desensitize(prefixKeep = 2, suffixKeep = 2)
 private String secret;              // abcdefgh → ab****gh
 
 // 2. 自定义遮蔽字符

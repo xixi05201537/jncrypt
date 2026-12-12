@@ -2,7 +2,7 @@
 
 > 企业级数据安全组件 —— MyBatis 插件驱动的透明脱敏与加解密
 >
-> 版本：`0.1.0`　|　JDK 8+　|　Spring Boot 2.7 / 3.x
+> 版本：`0.1.1`　|　JDK 8+　|　Spring Boot 2.7 / 3.x
 
 ---
 
@@ -25,7 +25,7 @@
 <dependency>
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt-spring-boot-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1</version>
 </dependency>
 ```
 
@@ -547,10 +547,39 @@ retain("abcd", head=3, tail=3)  → "****"
 
 ## 4.4 自定义脱敏
 
+### 优先级：多个参数一起写时，哪个决定结果？
+
+框架按以下顺序选择**一个**处理器，注解中参数的书写顺序不影响结果：
+
+1. **自定义 `handler` 最高优先级**。其余参数仍然可用，由处理器决定如何使用。框架不再推断或执行内置规则，也不执行下述内置规则冲突检查。
+2. **保留位数**。没有自定义处理器时，只要 `prefixKeep` 或 `suffixKeep` 至少一项为非负数，就使用 `RETAIN`，未填的一侧按 0 位处理。例外：与 `PASSWORD`、`HIDE` 混用时，解析字段即抛出 `IllegalArgumentException`。
+3. **内置 `rule`**。两侧均未指定时执行所选规则。显式指定 `RETAIN` 时，默认保留前 3 位、后 4 位。
+4. **默认全遮蔽**。没有处理器、没有保留位数，且省略 `rule` 或指定 `CUSTOM` 时，使用 `HIDE`。
+
+### 写法与结果对照
+
+以下原文均为 `13812348000`。表中使用 `import static com.aoizz.jncrypt.enums.DesensitizeRule.*;`，也可以把 `MOBILE` 写作 `DesensitizeRule.MOBILE`。
+
+| 注解 | 实际结果 | 说明 |
+|---|---|---|
+| `@Desensitize(rule = MOBILE)` | `138****8000` | 使用手机号规则 |
+| `@Desensitize(rule = MOBILE, maskChar = '#')` | `138####8000` | 只换遮蔽字符，不改变保留位数 |
+| `@Desensitize(prefixKeep = 2, suffixKeep = 1)` | `13********0` | 不用填规则 |
+| `@Desensitize(rule = CUSTOM, prefixKeep = 2, suffixKeep = 1)` | `13********0` | 与省略规则相同 |
+| `@Desensitize(rule = MOBILE, prefixKeep = 2, suffixKeep = 1, maskChar = '#')` | `13########0` | 覆盖手机号规则，遮蔽字符仍有效 |
+| `@Desensitize(rule = MOBILE, prefixKeep = 2)` | `13*********` | 不沿用手机号规则的后 4 位 |
+| `@Desensitize(rule = RETAIN, suffixKeep = 4)` | `*******8000` | 不沿用默认的前 3 位 |
+| `@Desensitize(rule = RETAIN)` | `138****8000` | 两侧都未设置，使用前 3 后 4 |
+| `@Desensitize(rule = MOBILE, prefixKeep = 0)` | `***********` | 0 表示明确不保留，和未填（-1）不同 |
+| `@Desensitize(prefixKeep = 7, suffixKeep = 4)` | `***********` | 保留位数之和达到或超过原文长度时全遮蔽 |
+| `@Desensitize` 或 `@Desensitize(rule = CUSTOM)` | `***********` | 不返回明文 |
+| `@Desensitize(rule = HIDE, prefixKeep = 1)` | 配置异常，无脱敏结果 | 禁止部分显示 |
+| `@Desensitize(rule = PASSWORD, suffixKeep = 0)` | 配置异常，无脱敏结果 | 显式设置 0 也算配置了位数 |
+
 ### 方式一：修改保留位数
 
 ```java
-@Desensitize(rule = DesensitizeRule.RETAIN, prefixKeep = 2, suffixKeep = 2)
+@Desensitize(prefixKeep = 2, suffixKeep = 2)
 private String secret;          // abcdefgh → ab****gh
 
 @Desensitize(rule = DesensitizeRule.RETAIN, prefixKeep = 0, suffixKeep = 3)
@@ -606,6 +635,24 @@ public class RedactHandler implements DesensitizeHandler {
 @Desensitize(handler = RedactHandler.class, prefixKeep = 2, suffixKeep = 2)
 private String secret;          // abcdefgh → ab****gh
 ```
+
+**同时指定处理器、规则、位数和遮蔽字符：**
+
+```java
+@Desensitize(handler = RedactHandler.class, rule = DesensitizeRule.MOBILE,
+             prefixKeep = 2, suffixKeep = 1, maskChar = '#')
+private String mobile;
+```
+
+输入 `13812348000` 时，`RedactHandler` 收到的 `meta.rule()` 仍是 `MOBILE`，`meta.prefixKeep()` 为 2，`meta.suffixKeep()` 为 1，`meta.maskChar()` 为 `'#'`。它读取位数和遮蔽字符，没有读取规则，所以结果是 **`13########0`**，不是 `138####8000`。
+
+| 只修改上述注解中的一项 | 实际结果 | 原因 |
+|---|---|---|
+| 将 `MOBILE` 改为 `HIDE` 或 `PASSWORD` | `13########0` | 仍由处理器决定，不报冲突，也不会自动全遮蔽 |
+| 去掉 `suffixKeep` | `13#########` | 处理器收到的未指定保留位数为 0 |
+| 换成 README 中的 `MyHandler.class` | `1###` | 该实现不读取任何注解参数，固定保留首字符并追加三个 `#` |
+
+**注意：** 如果业务要求密码始终全遮蔽，请直接使用 `PASSWORD`，不要同时指定会保留原文的处理器。自定义处理器必须自行实现需要的保护逻辑。
 
 处理器要求：
 
@@ -896,9 +943,9 @@ private String accountNo;
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `rule` | `DesensitizeRule` | `CUSTOM` | 内置规则 |
-| `handler` | `Class<? extends DesensitizeHandler>` | 无 | 自定义处理器，优先于 `rule` |
-| `prefixKeep` | `int` | `-1` | 保留前 n 位；-1 用规则默认值 |
-| `suffixKeep` | `int` | `-1` | 保留后 n 位；-1 用规则默认值 |
+| `handler` | `Class<? extends DesensitizeHandler>` | 无 | 最高优先级；其他参数通过 `DesensitizeMeta` 传入，见 [§4.4](#44-自定义脱敏) |
+| `prefixKeep` | `int` | `-1` | 保留前 n 位；单独指定时不保留末尾 |
+| `suffixKeep` | `int` | `-1` | 保留后 n 位；单独指定时不保留开头 |
 | `maskChar` | `char` | `'*'` | 遮蔽字符 |
 
 ```java
