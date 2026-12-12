@@ -1,0 +1,36 @@
+name: Maven Central staging
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency: central-${{ github.ref }}
+jobs:
+  upload:
+    if: github.ref_name != 'v0.1.0'
+    runs-on: ubuntu-latest
+    environment: maven-central
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release version
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+          test "v$version" = "$GITHUB_REF_NAME"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Test, sign and upload for manual publication
+        env:
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        run: |
+          : "${CENTRAL_USERNAME:?}" "${CENTRAL_PASSWORD:?}" "${MAVEN_GPG_PASSPHRASE:?}"
+          mvn -B -ntp -s central-settings.xml -Prelease -pl jncrypt-core,jncrypt-spring-boot-starter -am clean deploy

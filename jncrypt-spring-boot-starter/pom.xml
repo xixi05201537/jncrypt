@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.aoizz</groupId>
         <artifactId>jncrypt</artifactId>
-        <version>0.1.0</version>
+        <version>0.1.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>jncrypt-spring-boot-starter</artifactId>
