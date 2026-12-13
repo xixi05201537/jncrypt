@@ -14,7 +14,7 @@ JPA 项目请使用 [JPA 字段转换器](DOCUMENTATION.md#jpa-字段转换器)�
 <dependency>
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt-spring-boot-starter</artifactId>
-    <version>0.1.1</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
@@ -24,7 +24,7 @@ Starter 已包含 Core。非 Spring Boot 项目可单独引入：
 <dependency>
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt-core</artifactId>
-    <version>0.1.1</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 

@@ -2,7 +2,7 @@
 
 > MyBatis / MyBatis-Plus 加解密与脱敏，Spring Data JPA 字段转换
 >
-> 版本：`0.1.1`　|　JDK 8+　|　Spring Boot 2.7 / 3.x
+> 版本：`0.2.0`　|　JDK 8+　|　Spring Boot 2.7 / 3.x
 
 ---
 
@@ -29,7 +29,7 @@
 <dependency>
     <groupId>com.aoizz</groupId>
     <artifactId>jncrypt-spring-boot-starter</artifactId>
-    <version>0.1.1</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 

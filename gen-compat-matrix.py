@@ -33,7 +33,7 @@ POM_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
         <dependency>
             <groupId>com.aoizz</groupId>
             <artifactId>jncrypt-core</artifactId>
-            <version>0.1.1</version>
+            <version>0.2.0</version>
         </dependency>
 {deps}
         <dependency>
