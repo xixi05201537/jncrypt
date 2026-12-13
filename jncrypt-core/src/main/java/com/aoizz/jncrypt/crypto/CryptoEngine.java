@@ -84,6 +84,7 @@ public class CryptoEngine {
         if (CipherText.isCipher(plain)) {
             return plain;
         }
+        validatePreset(algorithm, isEqualMode(queryMode));
         try {
             return encryptWithKey(plain, resolveAlgorithm(algorithm), keyProvider.primary(), queryMode);
         } catch (Exception e) {
@@ -104,6 +105,7 @@ public class CryptoEngine {
         if (plain == null || plain.isEmpty() || CipherText.isCipher(plain)) {
             return java.util.Collections.singletonList(plain);
         }
+        validatePreset(algorithm, true);
         try {
             CryptoAlgorithm alg = resolveAlgorithm(algorithm);
             java.util.List<String> values = new java.util.ArrayList<>();
@@ -185,7 +187,10 @@ public class CryptoEngine {
         strictRoundTrip("2024-jncrypt-self-check", null);
         strictRoundTrip("'); DROP TABLE x; --", null);
         strictRoundTrip("确定性-自检-向量", null);
-        strictRoundTrip("2024-jncrypt-deterministic-check", "EQUAL");
+        CryptoAlgorithm algorithm = resolveAlgorithm(null);
+        if (!(algorithm instanceof BuiltinAlgorithms) || algorithm == BuiltinAlgorithms.AESGCMSIV) {
+            strictRoundTrip("2024-jncrypt-deterministic-check", "EQUAL");
+        }
     }
 
     /**
@@ -245,6 +250,11 @@ public class CryptoEngine {
     /** 已注册的算法名。 */
     public java.util.Set<String> registeredAlgorithms() {
         return java.util.Collections.unmodifiableSet(algorithms.keySet());
+    }
+
+    private void validatePreset(String name, boolean equality) {
+        String id = name == null || name.isEmpty() ? defaultAlgorithm : name.toUpperCase(Locale.ROOT);
+        BuiltinAlgorithms.validate(id, algorithms.get(id), equality);
     }
 
     private CryptoAlgorithm resolveAlgorithm(String name) {

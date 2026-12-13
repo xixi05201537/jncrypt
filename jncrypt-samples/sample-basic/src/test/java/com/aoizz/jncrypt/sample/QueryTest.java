@@ -34,6 +34,36 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class QueryTest extends BaseIntegrationTest {
 
     @Test
+    void nestedConditionsRestoreWrapperForReuse() {
+        User first = newUser();
+        User second = newUser();
+        userMapper.insert(first);
+        userMapper.insert(second);
+        QueryWrapper<User> wrapper = new QueryWrapper<User>().eq("age", 30)
+                .and(group -> group.eq("account_no", first.getAccountNo()).or()
+                        .in("account_no", second.getAccountNo(), "not-present"))
+                .orderByAsc("id");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            List<User> found = userMapper.selectList(wrapper);
+            assertEquals(2, found.size());
+            assertEquals(first.getAccountNo(), found.get(0).getAccountNo());
+            assertEquals(second.getAccountNo(), found.get(1).getAccountNo());
+            assertTrue(wrapper.getParamNameValuePairs().containsValue(first.getAccountNo()));
+            assertTrue(wrapper.getParamNameValuePairs().containsValue(second.getAccountNo()));
+        }
+    }
+
+    @Test
+    void qualifiedInAndOrdinaryFields() {
+        User user = newUser();
+        userMapper.insert(user);
+        QueryWrapper<User> wrapper = new QueryWrapper<User>().in("t_user.account_no", user.getAccountNo())
+                .eq("mobile", user.getMobile()).ne("account_no", "");
+        assertEquals(user.getId(), userMapper.selectOne(wrapper).getId());
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(user.getMobile()));
+    }
+
+    @Test
     @DisplayName("确定性加密：可用明文做等值查询")
     void deterministicEqualityQuery() {
         User u = newUser();

@@ -51,12 +51,13 @@ public final class CipherText {
         }
         System.arraycopy(payload, 0, body, ivLen, payload.length);
 
-        return new StringBuilder(PREFIX.length() + algorithm.length() + keyVersion.length()
+        String version = keyVersion == null ? "v1" : keyVersion;
+        return new StringBuilder(PREFIX.length() + algorithm.length() + version.length()
                 + body.length * 2 + 8)
                 .append(PREFIX)
                 .append(FORMAT_VERSION).append(SEP)
                 .append(algorithm).append(SEP)
-                .append(keyVersion == null ? "v1" : keyVersion).append(SEP)
+                .append(version).append(SEP)
                 .append(ENCODER.encodeToString(body))
                 .toString();
     }

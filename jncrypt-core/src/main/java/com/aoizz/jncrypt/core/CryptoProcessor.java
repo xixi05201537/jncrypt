@@ -431,7 +431,7 @@ public class CryptoProcessor {
      * <p>非 String 类型目前只支持原样回写 String 值；数字等类型加密后形态已改变，
      * 解密得到文本后需要按目标类型解析，解析失败则跳过（保留密文，交由业务判断）。</p>
      */
-    private static Object convert(String plain, Class<?> type) {
+    static Object convert(String plain, Class<?> type) {
         if (type == String.class || type == CharSequence.class || type == Object.class) {
             return plain;
         }

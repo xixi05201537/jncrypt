@@ -1,12 +1,16 @@
 # Jncrypt 使用文档
 
-> 企业级数据安全组件 —— MyBatis 插件驱动的透明脱敏与加解密
+> MyBatis / MyBatis-Plus 加解密与脱敏，Spring Data JPA 字段转换
 >
 > 版本：`0.1.1`　|　JDK 8+　|　Spring Boot 2.7 / 3.x
 
 ---
 
 ## 目录
+
+**[按场景运行完整示例](EXAMPLES.md)**：每节附运行命令、完整源码和断言。首次使用请从 [H2 读写](EXAMPLES.md#第一次运行) 开始。MySQL 测试会清表示例数据，请先[准备独立数据库](EXAMPLES.md#独立数据库准备)。
+
+常用入口：[JPA 转换器](#jpa-字段转换器) · [流式查询](#流式查询) · [扩展算法](#扩展加密算法) · [密钥轮换](EXAMPLES.md#密钥与异常) · [自定义 SPI](EXAMPLES.md#扩展接口)
 
 1. [快速开始](#1-快速开始)
 2. [介绍](#2-介绍)
@@ -278,6 +282,36 @@ ENC$1$SM4CBC$v1$q83vASNFZ4mrze8BI0VniavN7w==
 - IV 由 `HMAC-SM3(key, plaintext)` 派生，同一明文恒得同一密文；
 - 用于需要按字段查询的场景；
 - **代价：泄露相等性**——相同手机号在库里是相同密文，攻击者解不出明文，但能看出「这两个是同一人」。
+
+### 扩展加密算法
+
+Starter 自动注册当前 JCE 支持的预设。非 Spring 项目可将 `BuiltinAlgorithms.create()` 返回的映射传给 `CryptoEngine`。使用 `engine.registeredAlgorithms()` 查看实际可用名称。若环境缺少实现，可在应用中添加以下依赖，组件不修改 JVM 全局 Provider 列表：
+
+```xml
+<dependency>
+    <groupId>org.bouncycastle</groupId>
+    <artifactId>bcprov-jdk18on</artifactId>
+    <version>1.87</version>
+</dependency>
+```
+
+| 预设 | 工作密钥位数 | 等值查询 |
+|---|---|---|
+| `AES128GCM`、`AES192GCM` | 128、192 | 否 |
+| `CHACHA20POLY1305`、`AESCCM` | 256 | 否 |
+| `AESGCMSIV` | 256 | 支持，需显式指定 EQUAL |
+| `SM4GCM`、`SM4CCM`、`SEEDGCM` | 128 | 否 |
+| `CAMELLIAGCM`、`ARIAGCM`、`TWOFISHGCM` | 256 | 否 |
+
+```java
+@Encrypt(algorithm = "SM4GCM")
+private String address;
+
+@Encrypt(algorithm = "AESGCMSIV", query = QueryMode.EQUAL)
+private String accountNo;
+```
+
+新增预设使用 12 字节 IV 和 16 字节认证标签，工作密钥由归一化密钥经 HMAC-SM3 按算法名分开派生。EQUAL 会暴露重复值；其他新增预设拒绝 EQUAL。指定未注册的新预设会在加密前报错，不回退明文。生产环境建议将失败策略设为 `THROW`。旧密文仍按原算法读取，切换可查询字段前需迁移历史数据，并保留旧算法依赖及密钥。
 
 ### AESGCM
 
@@ -1467,6 +1501,86 @@ public User rawQuery(Long id) {
 > ⚠️ 当前版本**不支持**按请求动态开关。脱敏在拦截器层已经执行，
 > 业务层拿到的是已脱敏的副本。需要原值的场景应走独立的、被
 > `exclude-statements` 排除的查询语句。
+
+### JPA 字段转换器
+
+在使用 Hibernate 的 Spring Boot 项目中引入 Jncrypt Starter 和 `spring-boot-starter-data-jpa`，配置 `jncrypt.crypto.key`。无需 MyBatis。使用 Spring Boot 3 时：
+
+```java
+import com.aoizz.jncrypt.jpa.jakarta.EncryptedConverter;
+import com.aoizz.jncrypt.jpa.jakarta.SearchableConverter;
+import jakarta.persistence.Convert;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+
+@Entity
+public class Customer {
+    @Id
+    private Long id;
+
+    @Convert(converter = EncryptedConverter.class)
+    private String mobile;
+
+    @Convert(converter = SearchableConverter.class)
+    private String account;
+}
+```
+
+Spring Boot 2.7 将两组导入中的 `jakarta` 换成 `javax`。转换器由 Spring 集成的 Hibernate 注入引擎，共用全局默认算法、密钥和版本。仅标注 `@Encrypt` 不会触发 JPA 转换。
+
+- `EncryptedConverter` 用于普通 String 字段；按密文长度预留足够列宽。
+- `SearchableConverter` 使用 EQUAL 模式，可向 JPQL 的 `where customer.account = :account` 传入明文。默认 SM4CBC 支持该模式。相同值会泄露相等性；查询只使用当前主密钥，轮换前需安排数据迁移。不支持模糊匹配或自动转换原生 SQL 参数。
+- 托管实体保留明文，JPA 不自动执行 `@Desensitize`。需要展示脱敏时，复制到 DTO 后调用 `DesensitizeProcessor.desensitize(dto)` 并返回其结果，避免脏检查写回脱敏值。
+
+### 流式查询
+
+在 Mapper 中任选一种写法。查询参数沿用现有的等值加密规则，读取每条实体时先解密再脱敏，无需新增配置。
+
+```java
+@Select("SELECT id, mobile, id_card AS idCard FROM t_user ORDER BY id")
+@Options(fetchSize = 500)
+Cursor<User> scanUsers();
+
+@Select("SELECT id, mobile, id_card AS idCard FROM t_user ORDER BY id")
+@Options(fetchSize = 500)
+@ResultType(User.class)
+void visitUsers(ResultHandler<User> handler);
+```
+
+使用 `Cursor` 时需 MyBatis 提供 `Executor.queryCursor`。请在同一 SqlSession 内完成迭代；Spring 中可在事务方法内打开并消费游标，避免把游标返回到事务外。
+
+```java
+try (Cursor<User> users = mapper.scanUsers()) {
+    for (User user : users) {
+        exportRow(user);
+    }
+}
+
+mapper.visitUsers(context -> {
+    exportRow(context.getResultObject());
+    if (context.getResultCount() == 1000) {
+        context.stop();
+    }
+});
+```
+
+`fetchSize` 是给 JDBC 驱动的提示，不保证分批读取。请按实际驱动配置并验证内存占用，消费端也应避免累积所有行。复杂嵌套映射需确保每个父对象的行连续、回调时已组装完整。
+
+#### MySQL 百万行复测
+
+启动 sample-basic 的 MySQL 8.4 后，在项目根目录运行（PowerShell）：
+
+```powershell
+$previous = $env:JAVA_TOOL_OPTIONS
+try {
+    $env:JAVA_TOOL_OPTIONS = "$previous -Xmx192m"
+    mvn -pl :sample-basic -am '-Dtest=MillionRowStreamTest' '-Dstream.million=true' '-Dsurefire.failIfNoSpecifiedTests=false' test
+} finally {
+    $env:JAVA_TOOL_OPTIONS = $previous
+}
+```
+
+默认跳过该测试。测试用临时表复制一条加密样本生成 100 万个不同 ID，开启 `useCursorFetch=true`、`fetchSize=1000`。两种接口分别扫描全表，逐行校验顺序、账号解密及身份证和手机脱敏。日志 `STREAM` 统计查询到校验结束的时间，不含造数；每千行采样一次 JVM 已用堆，取最大采样值，不代表进程内存峰值。
 
 ## 6.7 常见问题
 

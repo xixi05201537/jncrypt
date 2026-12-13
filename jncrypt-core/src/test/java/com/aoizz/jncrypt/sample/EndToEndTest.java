@@ -1,5 +1,6 @@
 package com.aoizz.jncrypt.sample;
 
+import org.apache.ibatis.cursor.Cursor;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,10 +13,12 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -49,6 +52,45 @@ class EndToEndTest {
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getString(1) : null;
             }
+        }
+    }
+
+    @Test
+    void cursorProcessesRowsOnDemand() throws Exception {
+        try (SqlSession session = factory.openSession(true)) {
+            UserMapper mapper = session.getMapper(UserMapper.class);
+            mapper.insert(new User("张三", "13812348000", "110101199001011234", "stream"));
+            mapper.insert(new User("李四", "13900000001", "110101199002022345", "stream"));
+            try (Cursor<User> cursor = mapper.scan("stream")) {
+                assertEquals(-1, cursor.getCurrentIndex());
+                Iterator<User> rows = cursor.iterator();
+                User first = rows.next();
+                assertEquals("stream", first.getSearchKey());
+                assertEquals("110***********1234", first.getIdCard());
+                assertEquals(0, cursor.getCurrentIndex());
+                assertEquals("139****0001", rows.next().getMobile());
+                assertFalse(rows.hasNext());
+                assertTrue(cursor.isConsumed());
+            }
+        }
+    }
+
+    @Test
+    void handlerReceivesMaskedCopyAndCanStop() {
+        try (SqlSession session = factory.openSession(true)) {
+            UserMapper mapper = session.getMapper(UserMapper.class);
+            mapper.insert(new User("张三", "13812348000", "110101199001011234", "stream"));
+            mapper.insert(new User("李四", "13900000001", "110101199002022345", "stream"));
+            List<User> seen = new ArrayList<>();
+            mapper.visit("stream", context -> {
+                seen.add(context.getResultObject());
+                assertEquals(1, context.getResultCount());
+                context.stop();
+                assertTrue(context.isStopped());
+            });
+            assertEquals(1, seen.size());
+            assertEquals("stream", seen.get(0).getSearchKey());
+            assertEquals("110***********1234", seen.get(0).getIdCard());
         }
     }
 

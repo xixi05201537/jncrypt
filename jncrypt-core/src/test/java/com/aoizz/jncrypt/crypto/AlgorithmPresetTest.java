@@ -20,11 +20,43 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 预设算法测试。
  *
- * <p>验证内置的三套算法都能正确往返，且各自的特性符合预期。</p>
+ * <p>验证内置算法都能正确往返，且各自的特性符合预期。</p>
  */
 class AlgorithmPresetTest {
 
     private static final String KEY = "0123456789abcdeffedcba9876543210";
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(BuiltinAlgorithms.class)
+    void authenticatedPresets(BuiltinAlgorithms preset) {
+        Map<String, CryptoAlgorithm> algorithms = BuiltinAlgorithms.create();
+        CryptoEngine engine = new CryptoEngine(algorithms, new StaticKeyProvider(KEY, "v1"),
+                preset.name(), FailStrategy.THROW);
+        engine.selfCheck();
+        String plain = "中文字段-123";
+        String encrypted = engine.encrypt(plain, null, null);
+        assertEquals(plain, engine.decrypt(encrypted));
+        assertNotEquals(encrypted, engine.encrypt(plain, null, null));
+        byte[] body = CipherText.parse(encrypted).body();
+        body[body.length - 1] ^= 1;
+        String modified = CipherText.format(preset.name(), "v1", new byte[0], body);
+        assertThrows(IllegalStateException.class, () -> engine.decrypt(modified));
+        if (preset == BuiltinAlgorithms.AESGCMSIV) {
+            String equal = engine.encrypt(plain, null, "EQUAL");
+            assertEquals(equal, engine.encryptForEquality(plain, null).get(0));
+            assertEquals(plain, engine.decrypt(equal));
+        } else {
+            assertThrows(IllegalArgumentException.class, () -> engine.encrypt(plain, null, "EQUAL"));
+            assertThrows(IllegalArgumentException.class, () -> engine.encryptForEquality(plain, null));
+        }
+    }
+
+    @Test
+    void missingPresetCannotFallBackToPlaintext() {
+        CryptoEngine engine = engineWith(new Sm4CbcAlgorithm());
+        assertThrows(IllegalStateException.class, () -> engine.encrypt("private", "sm4gcm", null));
+        assertThrows(IllegalStateException.class, () -> engine.encryptForEquality("private", "AESGCMSIV"));
+    }
 
     private static CryptoEngine engineWith(CryptoAlgorithm alg) {
         Map<String, CryptoAlgorithm> map = new HashMap<>();

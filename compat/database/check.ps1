@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('ORACLE','SQLSERVER','DB2','DM8','KINGBASE','OPENGAUSS','OCEANBASE','TIDB','GAUSSDB','POLARDB','CLICKHOUSE','DORIS','STARROCKS')][string]$Database,
+    [Parameter(Mandatory)][ValidateSet('POSTGRESQL','ORACLE','SQLSERVER','DB2','DM8','KINGBASE','OPENGAUSS','OCEANBASE','TIDB','GAUSSDB','POLARDB','CLICKHOUSE','DORIS','STARROCKS')][string]$Database,
     [Parameter(Mandatory)][string]$Driver,
     [Parameter(Mandatory)][string]$DriverClasspath,
     [string]$Repository = "$HOME/.m2/repository"

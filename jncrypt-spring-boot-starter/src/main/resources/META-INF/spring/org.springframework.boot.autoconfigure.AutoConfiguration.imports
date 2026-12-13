@@ -1,0 +1,3 @@
+com.aoizz.jncrypt.autoconfigure.JncryptAutoConfiguration
+com.aoizz.jncrypt.autoconfigure.JncryptJpaAutoConfiguration
+com.aoizz.jncrypt.autoconfigure.JncryptInterceptorRegistrar

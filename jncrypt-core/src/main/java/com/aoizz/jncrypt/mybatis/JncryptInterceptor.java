@@ -8,6 +8,7 @@ import org.apache.ibatis.plugin.Interceptor;
 import org.apache.ibatis.plugin.Intercepts;
 import org.apache.ibatis.plugin.Invocation;
 import org.apache.ibatis.plugin.Signature;
+import org.apache.ibatis.session.ResultContext;
 import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.RowBounds;
 import org.slf4j.Logger;
@@ -125,13 +126,42 @@ public class JncryptInterceptor implements Interceptor {
             }
         }
 
+        boolean cursor = "queryCursor".equals(invocation.getMethod().getName());
+        Object handler = cursor ? null : args[3];
         Object result;
         try {
+            if (handler != null) {
+                args[3] = wrapHandler(handler);
+            }
             result = invocation.proceed();
         } finally {
+            if (handler != null) {
+                args[3] = handler;
+            }
             paramSnapshot.restore();
         }
 
+        if (handler != null || result == null) {
+            return result;
+        }
+        return cursor ? JncryptCursor.wrap(result, this::processResult) : processResult(result);
+    }
+
+    @SuppressWarnings("unchecked")
+    private ResultHandler<Object> wrapHandler(Object handler) {
+        ResultHandler<Object> delegate = (ResultHandler<Object>) handler;
+        return context -> {
+            Object row = processResult(context.getResultObject());
+            delegate.handleResult(new ResultContext<Object>() {
+                @Override public Object getResultObject() { return row; }
+                @Override public int getResultCount() { return context.getResultCount(); }
+                @Override public boolean isStopped() { return context.isStopped(); }
+                @Override public void stop() { context.stop(); }
+            });
+        };
+    }
+
+    private Object processResult(Object result) {
         if (result == null) {
             return null;
         }
@@ -298,8 +328,26 @@ public class JncryptInterceptor implements Interceptor {
     @Override
     public Object plugin(Object target) {
         return target instanceof Executor
-                ? org.apache.ibatis.plugin.Plugin.wrap(target, this)
+                ? org.apache.ibatis.plugin.Plugin.wrap(target, CURSOR_SUPPORTED ? new CursorAwarePlugin() : this)
                 : target;
+    }
+
+    private static final boolean CURSOR_SUPPORTED = java.util.Arrays.stream(Executor.class.getMethods())
+            .anyMatch(method -> method.getName().equals("queryCursor"));
+
+    @Intercepts({
+            @Signature(type = Executor.class, method = "update",
+                    args = {MappedStatement.class, Object.class}),
+            @Signature(type = Executor.class, method = "query",
+                    args = {MappedStatement.class, Object.class, RowBounds.class, ResultHandler.class}),
+            @Signature(type = Executor.class, method = "queryCursor",
+                    args = {MappedStatement.class, Object.class, RowBounds.class})
+    })
+    private final class CursorAwarePlugin implements Interceptor {
+        @Override
+        public Object intercept(Invocation invocation) throws Throwable {
+            return JncryptInterceptor.this.intercept(invocation);
+        }
     }
 
     @Override

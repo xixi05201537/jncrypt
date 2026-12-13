@@ -27,7 +27,8 @@
 - 不做 SQL 解析与改写（不依赖 JSqlParser）。**这是兼容任意 SQL / MP / 多数据源的根本前提**，代价见 §10。
 - 不做范围查询、排序、聚合字段上的加密。
 - 不做字段级权限（谁能看明文）；只做规则级脱敏。权限归业务/网关。
-- 不接管 `Cursor`（流式查询）、`TypeHandler` 以外的 JDBC 直连（JdbcTemplate 不走）。
+- 流式查询复用普通查询的参数加密和结果处理。`Cursor` 在 `next()` 时处理，旧版 Executor 没有 `queryCursor` 时不注册该签名。`ResultHandler` 接收处理后的对象，计数与停止操作委托给原上下文。
+- 不接管 JDBC 直连（JdbcTemplate 不走）。
 
 ---
 

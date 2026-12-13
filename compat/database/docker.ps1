@@ -1,11 +1,12 @@
 param(
-    [ValidateSet('ORACLE','DM8','OPENGAUSS','OCEANBASE','TIDB','POLARDB','CLICKHOUSE','DORIS','STARROCKS')]
+    [ValidateSet('POSTGRESQL','ORACLE','DM8','OPENGAUSS','OCEANBASE','TIDB','POLARDB','CLICKHOUSE','DORIS','STARROCKS')]
     [string[]]$Database = @('TIDB','ORACLE','DM8','OPENGAUSS','OCEANBASE','POLARDB','CLICKHOUSE','DORIS','STARROCKS')
 )
 
 $ErrorActionPreference = 'Stop'
 $mysql = 'com/mysql/mysql-connector-j/8.4.0/mysql-connector-j-8.4.0.jar'
 $profiles = @{
+    POSTGRESQL = @('postgres:17-alpine',5432,'jncrypt','org.postgresql.Driver','org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar')
     TIDB = @('pingcap/tidb:v8.5.0',4000,'root','com.mysql.cj.jdbc.Driver',$mysql)
     OCEANBASE = @('oceanbase/oceanbase-ce@sha256:eaa2c3b3513fa21e4a658f197c1deb93c9d6b6eb742cfa5ef0f085f82b9cec54',2881,'root@test','com.mysql.cj.jdbc.Driver',$mysql)
     DORIS = @('apache/doris:all-in-one-4.1.5',9030,'root','com.mysql.cj.jdbc.Driver',$mysql)
@@ -32,6 +33,7 @@ function Invoke-Probe($kind) {
     $secret = 'Jn@' + [guid]::NewGuid().ToString('N').Substring(0,16) + '9'
     $env:JNC_PASSWORD = $secret
     $options = switch ($kind) {
+        'POSTGRESQL' { '-e', 'POSTGRES_USER=jncrypt', '-e', "POSTGRES_PASSWORD=$secret" }
         'CLICKHOUSE' {
             $classpath += [IO.Path]::PathSeparator + (Resolve-Jar 'org/antlr/antlr4-runtime/4.13.2/antlr4-runtime-4.13.2.jar')
             '-e', "CLICKHOUSE_PASSWORD=$secret"
@@ -48,6 +50,7 @@ function Invoke-Probe($kind) {
     try {
         $address = docker port $container "$port/tcp"
         $env:JNC_URL = switch ($kind) {
+            'POSTGRESQL' { "jdbc:postgresql://$address/jncrypt" }
             'ORACLE' { "jdbc:oracle:thin:@//$address/FREEPDB1" }
             'CLICKHOUSE' { "jdbc:clickhouse://$address/default" }
             'DM8' { "jdbc:dm://$address" }
@@ -61,6 +64,7 @@ function Invoke-Probe($kind) {
             if ((docker inspect --format '{{.State.Running}}' $container) -ne 'true') { throw 'Container exited' }
             $logs = docker logs --tail 200 $container 2>&1 | Out-String
             $ready = switch ($kind) {
+                'POSTGRESQL' { $logs -match 'init process complete' }
                 'ORACLE' { $logs -match 'DATABASE IS READY TO USE' }
                 'DM8' { $logs -match 'SYSTEM IS READY' }
                 'OPENGAUSS' { $logs -match 'init process complete' }

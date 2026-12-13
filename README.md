@@ -1,8 +1,12 @@
 # Jncrypt
 
+[可运行示例手册](EXAMPLES.md) · [首次运行（无需 Docker）](EXAMPLES.md#第一次运行) · [JPA](EXAMPLES.md#jpa-持久化) · [流式查询](EXAMPLES.md#流式导出) · [MyBatis-Plus](EXAMPLES.md#mybatis-plus-查询)
+
 [![Maven Central](https://img.shields.io/maven-central/v/com.aoizz/jncrypt-spring-boot-starter)](https://central.sonatype.com/artifact/com.aoizz/jncrypt-spring-boot-starter)
 
-企业级数据安全组件：**MyBatis 插件驱动的透明脱敏与加解密**。
+企业级数据安全组件：**MyBatis 透明脱敏与加解密、Spring Data JPA 字段加解密**。
+
+JPA 项目请使用 [JPA 字段转换器](DOCUMENTATION.md#jpa-字段转换器)，无需引入 MyBatis。下方注解示例适用于 MyBatis。
 
 业务代码零侵入——引入 starter、在实体字段上打注解，就完成「入库加密、出库解密、读取脱敏」。
 
@@ -248,6 +252,13 @@ private String secret;
 | SM4-CBC | `SM4CBC` | 随机 | ❌ | ❌ | **默认**，国密合规 |
 | SM4 确定性 | `SM4DET` | 明文派生 | ✅ | ❌ | 需按它查询/唯一索引 |
 | AES-256-GCM | `AESGCM` | 随机 | ❌ | ✅ | 需防篡改，非国密场景 |
+| AES-128/192-GCM | `AES128GCM`、`AES192GCM` | 随机 | ❌ | ✅ | JCE |
+| ChaCha20-Poly1305 | `CHACHA20POLY1305` | 随机 | ❌ | ✅ | JCE 或 BC |
+| AES-256-GCM-SIV | `AESGCMSIV` | 随机或明文派生 | ✅ | ✅ | 可查询字段 |
+| AES-256-CCM、SM4 | `AESCCM`、`SM4GCM`、`SM4CCM` | 随机 | ❌ | ✅ | 扩展模式 |
+| 其他分组算法 | `CAMELLIAGCM`、`ARIAGCM`、`TWOFISHGCM`、`SEEDGCM` | 随机 | ❌ | ✅ | 扩展模式 |
+
+Starter 按运行环境自动注册。完整启用 14 个预设请参阅[扩展加密算法](DOCUMENTATION.md#扩展加密算法)，默认仍为 SM4CBC。
 
 ```java
 @Encrypt                                    // 用全局默认算法（SM4CBC）
@@ -388,7 +399,8 @@ jncrypt:
 | 唯一索引 | ✅ | 同上 |
 | 前缀模糊 `like '138%'` | ❌ | 需 SQL 改写，规划 v1.x |
 | 范围 / 排序 / 聚合 | ❌ | 密文无序 |
-| `Cursor` 流式查询 | ❌ | 不支持 |
+| [`Cursor` 流式查询](DOCUMENTATION.md#流式查询) | ✅ | 迭代时逐条解密、脱敏，需 MyBatis 提供 `queryCursor` |
+| `ResultHandler` 回调 | ✅ | 回调前逐条处理，支持 `stop()` |
 | `JdbcTemplate` 直连 | ❌ | 不走 MyBatis 插件 |
 
 ### 上线前必查
@@ -422,6 +434,31 @@ jncrypt/
 ---
 
 ## 测试
+
+### 覆盖率门槛
+
+在仓库根目录使用 PowerShell 7、JDK 17 和 Maven。先启动本地样例 MySQL，等待数据库就绪。**示例会清表，禁止使用业务库**。以下命令在新终端中生成独立库名；测试用户需要建库权限。
+
+```powershell
+docker compose -f jncrypt-samples/sample-basic/docker-compose.yml up -d
+$db = 'jncrypt_run_' + [guid]::NewGuid().ToString('N')
+$env:SPRING_DATASOURCE_URL = "jdbc:mysql://127.0.0.1:13306/$($db)?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
+Write-Output $db
+./coverage.ps1
+```
+
+脚本执行 clean 和全量常规测试，用独立 JaCoCo 数据文件统计 Core 与 Starter 的全部生产类（不把测试和样例代码计入分母）。合计行覆盖率低于 95% 或分支覆盖率低于 85% 时失败。查看 `target/coverage/html/index.html` 或 `target/coverage/summary.csv`。完成后自行确认并清理输出的测试库。推送与 PR 工作流使用独立 MySQL 服务运行相同脚本。
+
+### 额外回归
+
+以下验证独立于覆盖率报告，分别需要 Docker 和 JDK 17。数据库检查会拉起临时容器，结束时清理；Boot 3 命令仅测试装配与转换器，不包含 Boot 2 的 javax 实体集成测试。
+
+```powershell
+./compat/database/docker.ps1 -Database POSTGRESQL,ORACLE
+mvn -pl :jncrypt-spring-boot-starter -am '-Dspring-boot.version=3.3.5' '-Dtest=ConfigurationTest,JpaConverterBoundaryTest' '-Dsurefire.failIfNoSpecifiedTests=false' test
+```
+
+百万行测试默认跳过，按[受限堆复测](DOCUMENTATION.md#mysql-百万行复测)单独运行，避免 JaCoCo 影响压测数据。
 
 ```bash
 mvn test

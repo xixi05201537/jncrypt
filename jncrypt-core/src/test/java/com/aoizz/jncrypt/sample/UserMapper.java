@@ -3,7 +3,10 @@ package com.aoizz.jncrypt.sample;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.ResultType;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.cursor.Cursor;
+import org.apache.ibatis.session.ResultHandler;
 
 import java.util.List;
 import java.util.Map;
@@ -21,6 +24,15 @@ public interface UserMapper {
 
     @Select("SELECT id, name, mobile, id_card AS idCard, search_key AS searchKey FROM t_user")
     List<User> selectAll();
+
+    @Select("SELECT id, mobile, id_card AS idCard, search_key AS searchKey "
+            + "FROM t_user WHERE search_key = #{key} ORDER BY id")
+    Cursor<User> scan(@Param("key") String key);
+
+    @Select("SELECT id, mobile, id_card AS idCard, search_key AS searchKey "
+            + "FROM t_user WHERE search_key = #{key} ORDER BY id")
+    @ResultType(User.class)
+    void visit(@Param("key") String key, ResultHandler<User> handler);
 
     /** 确定性密文的等值查询：参数须按同样方式加密才能命中。 */
     @Select("SELECT id, name, mobile, id_card AS idCard, search_key AS searchKey "
